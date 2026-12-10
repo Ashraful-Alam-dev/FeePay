@@ -70,13 +70,15 @@ describe('Money in the database', () => {
   });
 
   const pay = (amount: string, key: string) =>
-    db.insert(payments).values({
-      invoiceId,
-      amount,
-      method: 'cash',
-      idempotencyKey: key,
-      recordedBy: userId,
-    });
+    db
+      .insert(payments)
+      .values({
+        invoiceId,
+        amount,
+        method: 'cash',
+        idempotencyKey: key,
+        recordedBy: userId,
+      });
 
   it('stores money exactly and sums it exactly in SQL and in code', async () => {
     await pay('333.33', 'k1');
