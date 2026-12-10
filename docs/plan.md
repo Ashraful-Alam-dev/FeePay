@@ -24,23 +24,23 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 
 ---
 
-## C2. Access: auth, students, first pages (`not started`) · concepts 2, 3, 4, 16
+## C2. Access: auth, students, first pages (`ready for commit`) · concepts 2, 3, 4, 16
 **Goals**
 - Login → access JWT (15 min) + refresh token (7 days), both httpOnly, Secure, SameSite=Lax cookies. Refresh rotates the token; reuse of a revoked token revokes the whole family. Logout. Role guard.
-- `@nestjs/throttler`: 5 login attempts per 15 min.
+- Rate limit: 5 login attempts per 15 min (own guard instead of `@nestjs/throttler`, D-020).
 - Students API: list with search and server-side pagination, create, edit, deactivate. Batch filter inside the SQL query. Only the indexes the list query uses; EXPLAIN before/after in `learning.md`.
 - `/login` page. How cookies flow from web to API is asked first.
 - `/students` page with **shadcn-table** (server-side pagination + search), loading, empty and error states.
 
 **Verification**
-- [ ] Tests: valid login, wrong password, expired access token, refresh works, reused refresh token rejected, 6th login → 429 with `Retry-After`.
-- [ ] Batch A staff gets 404 for a batch B student.
-- [ ] EXPLAIN before/after is in `learning.md`.
-- [ ] Login, search and paging work in the browser.
+- [x] Tests: valid login, wrong password, expired access token, refresh works, reused refresh token rejected, 6th login → 429 with `Retry-After`.
+- [x] Batch A staff gets 404 for a batch B student.
+- [x] EXPLAIN before/after is in `learning.md`.
+- [x] Login, search and paging work in the browser.
 
 ---
 
-## C3. Money: invoices, payments, detail page, cache (`not started`) · concepts 5, 6, 7, 8, 15
+## C3. Money: invoices, payments, detail page, cache (`ready for commit`) · concepts 5, 6, 7, 8, 15
 **Goals**
 - Invoice generation service + `POST /invoices/generate?period=`: `UNIQUE (student_id, period)`, `INSERT … ON CONFLICT DO NOTHING RETURNING`, one ledger row per new invoice.
 - `POST /payments`: one transaction; `SELECT … FOR UPDATE` on the invoice; `Idempotency-Key` with the `idempotency_keys` table (done → stored response, in progress → 409, different body → 422).
@@ -49,16 +49,16 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 - `system-design.md`: "record a payment" sequence diagram.
 
 **Verification**
-- [ ] Generating twice gives the same counts and one ledger row per invoice.
-- [ ] A failed ledger insert leaves nothing behind.
-- [ ] 10 parallel 500 BDT payments on a 1,000 BDT invoice → exactly 2 succeed, total paid 1,000.
-- [ ] Same key twice → one payment, identical response; different body → 422; two simultaneous same-key requests → one payment.
-- [ ] Second dashboard read comes from the cache; totals and the student page are fresh right after a payment.
-- [ ] A payment works in the browser.
+- [x] Generating twice gives the same counts and one ledger row per invoice.
+- [x] A failed ledger insert leaves nothing behind.
+- [x] 10 parallel 500 BDT payments on a 1,000 BDT invoice → exactly 2 succeed, total paid 1,000.
+- [x] Same key twice → one payment, identical response; different body → 422; two simultaneous same-key requests → one payment.
+- [x] Second dashboard read comes from the cache; totals and the student page are fresh right after a payment.
+- [x] A payment works in the browser.
 
 ---
 
-## C4. Background work: worker, import, scheduler (`not started`) · concepts 9, 10, 11, 12, 13, 14, 16, 17
+## C4. Background work: worker, import, scheduler (`ready for commit`) · concepts 9, 10, 11, 12, 13, 14, 16, 17
 **Goals**
 - `worker.ts`; `imports` and `scheduled` queues; Redis settings per process (worker waits, API fails fast); default job options; clean shutdown; job logs.
 - Cloudinary signed private upload (random `public_id`); API checks size ≤ 5 MB and the CSV header; upload rate limit.
@@ -69,23 +69,24 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 - `system-design.md`: "CSV import" and "nightly late fee" sequence diagrams.
 
 **Verification**
-- [ ] Fake CSV and oversized file rejected; good rows saved and bad rows listed.
-- [ ] Running any job twice → effect once (import, invoices, late fees, reminders).
-- [ ] Wiped queue + worker restart → import completes.
-- [ ] `2026-12-09T19:30:00Z` → `2026-12-10`; correct date with the DB session in UTC.
-- [ ] Partial payment on an overdue invoice keeps it overdue and no second fee is added.
-- [ ] Reminder failing once → one row after the retry.
-- [ ] Manual check: two workers → one run per `run_key`.
-- [ ] Import progress is visible in the browser.
+- [x] Fake CSV and oversized file rejected; good rows saved and bad rows listed.
+- [x] Running any job twice → effect once (import, invoices, late fees, reminders).
+- [x] Wiped queue + worker restart → import completes.
+- [x] `2026-12-09T19:30:00Z` → `2026-12-10`; correct date with the DB session in UTC.
+- [x] Partial payment on an overdue invoice keeps it overdue and no second fee is added.
+- [x] Reminder failing once → one row after the retry.
+- [x] Manual check: two workers → one run per `run_key`.
+- [x] Import progress is visible in the browser.
 
 ---
 
-## C5. System design write-up (`not started`) · concept 18
+## C5. System design write-up (`ready for commit`) · concept 18
 **Goals**
 - Complete `system-design.md`: failure table with a proof for each row, numbers, scaling path, what production would add, 5-minute script.
 - Check every claim against the code and tests; list anything unproven.
 
 **Verification**
+- [x] Every claim checked; unproven items listed at the end of `system-design.md`.
 - [ ] You can give the 5-minute walkthrough from the document alone.
 
 ---
@@ -101,3 +102,6 @@ Status values: `not started` · `in progress` · `ready for commit` · `committe
 | 2026-12-11 | Env files split per app: `backend/.env`, `frontend/.env.local` (see D-015) | User |
 | 2026-12-11 | 14 modules → 5 commits (C1–C5), all concepts kept; M00 skeleton becomes part of C1 (see D-016) | User |
 | 2026-12-11 | Tables use shadcn-table (see D-017); working practices from anindosarker/skills added to `spec.md` | User |
+| 2026-12-11 | You asked to finish C1–C5 without stopping for commits; you commit once at the end | User |
+| 2026-12-11 | `@nestjs/throttler` replaced by a small own guard (Jest cannot load it under ESM) (D-020) | User |
+| 2026-12-11 | Web proxies `/api/*` to the API; `API_URL` replaces `NEXT_PUBLIC_API_URL`; renew route (D-021) | User |

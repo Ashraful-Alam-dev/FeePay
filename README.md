@@ -5,34 +5,38 @@ A small fee-collection app for an institute, built as a backend learning project
 > This file describes the project **as of the latest commit**.
 
 ## Current state
-**C1 Foundation is done.** Next: C2 (auth, students). Plan: 5 steps, C1–C5, in [docs/plan.md](docs/plan.md).
+**All 5 commits (C1–C5) are built and ready to commit** (see [docs/plan.md](docs/plan.md)). All decisions in [docs/decision.md](docs/decision.md) are accepted.
 
 ## What works
-- `backend/` (NestJS 12) reads `backend/.env` and refuses to start if a value is missing or invalid.
-- `GET /api/health` reports whether PostgreSQL and Redis answer (503 if either is down).
-- Drizzle schema for all 11 tables, the first migration (`drizzle/0000_init.sql`) and a seed: 2 fee plans, 1 admin, 1 staff user for batch A.
-- Money: `numeric(12,2)` + `decimal.js` (`src/money/money.ts`), with CHECK constraints in the database.
-- Tests: unit tests plus integration tests against a real test database (`neondb_test`) and Redis.
-- `frontend/` is still the Next.js starter page.
+- **Login** with a 15-minute access JWT and a rotating 7-day refresh token, both httpOnly cookies; reuse of an old refresh token logs everyone in that session out. 5 login attempts per 15 minutes.
+- **Students** (`/students`): server-side search and paging (shadcn-table), staff see only their batch, dashboard card, CSV import (admin).
+- **Student page** (`/students/[id]`): invoices, ledger, payment form with an Idempotency-Key; the page and dashboard refresh after a payment.
+- **Jobs** (`/jobs`): import progress (polled every 2 s) and scheduler run history.
+- **Worker**: CSV import (streamed, 500 rows per batch), monthly invoices, nightly late fees, daily reminders (a log line), all in Asia/Dhaka time and safe to run twice. Unfinished work is re-added from PostgreSQL on start.
+- **Tests**: 19 unit + 45 integration tests against real PostgreSQL (`neondb_test`) and Redis (test key prefix).
 
 ## Stack
-Next.js · NestJS · PostgreSQL (Neon) + Drizzle · BullMQ on Redis Cloud · Cloudinary · Jest.
+Next.js 16 (`cacheComponents`) · shadcn-table · NestJS 12 · PostgreSQL (Neon) + Drizzle · BullMQ on Redis Cloud · Cloudinary · Jest.
 Only Node.js is installed locally; everything else is hosted.
 
 ## Run it
 Needs Node.js 22+.
 
 1. Env files, one per app (never commit the real ones):
-   - `backend/.env.example` → `backend/.env`: all secrets (database, Redis, JWT, Cloudinary, seed passwords).
-   - `frontend/.env.example` → `frontend/.env.local`: no secrets.
-2. Database: `cd backend`, `npm install`, `npm run db:migrate`, `npm run db:seed`.
-3. API: `npm run start:dev` → http://localhost:4000/api/health
-4. Frontend: `cd frontend`, `npm install`, `npm run dev` → http://localhost:3000
-5. Tests: `cd backend` then `npm test` (unit) and `npm run test:e2e` (integration; migrates the test database first).
+   - `backend/.env.example` → `backend/.env`: all secrets (database, Redis, JWT, Cloudinary, seed passwords). Used by the API and the worker.
+   - `frontend/.env.example` → `frontend/.env.local`: only `API_URL` (server-side; the browser calls `/api/*` on the web app, which proxies it).
+2. Database, once: `cd backend`, `npm install`, `npm run db:migrate`, `npm run db:seed` (logins: `admin@feeflow.test`, `staff.a@feeflow.test`, passwords from `backend/.env`).
+3. Three terminals:
+   - API: `cd backend` then `npm run start:dev` → http://localhost:4000/api/health
+   - Worker: `cd backend` then `npm run start:worker:dev`
+   - Web: `cd frontend`, `npm install`, `npm run dev` → http://localhost:3000
+4. Tests: `cd backend` then `npm test` (unit) and `npm run test:e2e` (integration; applies migrations to the test database first).
+
+To create this month's invoices by hand (admin): `POST /api/invoices/generate?period=2026-12-01`. The worker also does it on the 1st at 06:00 Dhaka time and on every start.
 
 ## Docs
 - [docs/spec.md](docs/spec.md): what we build and the rules
-- [docs/plan.md](docs/plan.md): steps and their status
+- [docs/plan.md](docs/plan.md): commits and their status
 - [docs/decision.md](docs/decision.md): every decision and why
-- [docs/learning.md](docs/learning.md): what each problem taught
-- [docs/system-design.md](docs/system-design.md): architecture, flows, failures, scaling
+- [docs/learning.md](docs/learning.md): what each problem taught, with proofs
+- [docs/system-design.md](docs/system-design.md): architecture, flows, failures, numbers, scaling, 5-minute walkthrough

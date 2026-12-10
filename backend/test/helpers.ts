@@ -1,6 +1,9 @@
-import { INestApplication } from '@nestjs/common';
+import { getQueueToken } from '@nestjs/bullmq';
+import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { Test, TestingModuleBuilder } from '@nestjs/testing';
+import type { Queue } from 'bullmq';
 import { sql } from 'drizzle-orm';
+import { Readable } from 'node:stream';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
@@ -8,20 +11,36 @@ import { hashPassword } from '../src/auth/password';
 import type { Db } from '../src/db/client';
 import { DB } from '../src/db/database.module';
 import { feePlans, students, users } from '../src/db/schema';
+import { FileStore, UploadTicket } from '../src/imports/file-store';
+import { IMPORTS_QUEUE, SCHEDULED_QUEUE } from '../src/queue/queue.config';
+import { WorkerModule } from '../src/worker.module';
 
 type Customize = (b: TestingModuleBuilder) => TestingModuleBuilder;
 
-/** Boots the real api (real config, DB pool, Redis) against the test database. */
+/** Boots the real api (real config, DB pool, Redis queues) against the test database. */
 export async function createTestApp(
   customize: Customize = (b) => b,
 ): Promise<{ app: INestApplication; db: Db }> {
   const moduleRef = await customize(
-    Test.createTestingModule({ imports: [AppModule] }),
+    Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(FileStore)
+      .useValue(memoryFiles),
   ).compile();
   const app = moduleRef.createNestApplication({ logger: ['error', 'warn'] });
   configureApp(app);
   await app.init();
   return { app, db: app.get<Db>(DB) };
+}
+
+/** Boots the real worker (BullMQ workers + cron + start-up reconcile). */
+export async function createTestWorker(): Promise<INestApplicationContext> {
+  const moduleRef = await Test.createTestingModule({ imports: [WorkerModule] })
+    .overrideProvider(FileStore)
+    .useValue(memoryFiles)
+    .compile();
+  moduleRef.useLogger(['error', 'warn']);
+  await moduleRef.init(); // a TestingModule is itself an application context
+  return moduleRef;
 }
 
 /**
@@ -42,6 +61,16 @@ export async function resetDb(db: Db): Promise<void> {
              ledger_entries, idempotency_keys, import_jobs, reminders_log, job_runs
     RESTART IDENTITY CASCADE
   `);
+}
+
+/** Empties both test queues (they live under TEST_BULLMQ_PREFIX, never the real prefix). */
+export async function resetQueues(app: INestApplicationContext): Promise<void> {
+  for (const name of [IMPORTS_QUEUE, SCHEDULED_QUEUE]) {
+    const queue = app.get<Queue>(getQueueToken(name));
+    if (!queue.opts.prefix?.includes('test'))
+      throw new Error('resetQueues refused: not the test prefix');
+    await queue.obliterate({ force: true });
+  }
 }
 
 export const PASSWORD = 'test-password-1';
@@ -67,12 +96,7 @@ export async function seedBasics(db: Db) {
     .returning();
   const [admin] = await db
     .insert(users)
-    .values({
-      id: ADMIN_ID,
-      email: 'admin@test.local',
-      passwordHash: hash,
-      role: 'admin',
-    })
+    .values({ id: ADMIN_ID, email: 'admin@test.local', passwordHash: hash, role: 'admin' })
     .returning();
   const [staffA] = await db
     .insert(users)
@@ -132,3 +156,32 @@ export async function login(
     .expect(200);
   return cookiesFrom(res);
 }
+
+/** In-memory stand-in for Cloudinary: tests must not depend on a file host. */
+class MemoryFiles extends FileStore {
+  files = new Map<string, Buffer>();
+  put(fileId: string, content: string | Buffer) {
+    this.files.set(
+      fileId,
+      Buffer.isBuffer(content) ? content : Buffer.from(content),
+    );
+  }
+  signUpload(): UploadTicket {
+    return {
+      uploadUrl: 'memory://upload',
+      fields: { public_id: 'feeflow-imports/x' },
+    };
+  }
+  async size(fileId: string) {
+    return this.files.get(fileId)?.length ?? null;
+  }
+  async open(fileId: string) {
+    const buf = this.files.get(fileId);
+    if (!buf) throw new Error('not found');
+    return Readable.from([buf]);
+  }
+  async remove(fileId: string) {
+    this.files.delete(fileId);
+  }
+}
+export const memoryFiles = new MemoryFiles();

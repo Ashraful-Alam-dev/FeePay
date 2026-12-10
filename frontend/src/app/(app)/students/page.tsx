@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { SectionBoundary } from "@/components/section-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, requireToken, unwrap } from "@/lib/api";
-import type { StudentPage } from "@/lib/types";
+import type { StudentPage, User } from "@/lib/types";
+import { ImportPanel } from "./import-panel";
 import { StudentsTable } from "./students-table";
 
 export default function StudentsPage({ searchParams }: PageProps<"/students">) {
@@ -32,10 +33,16 @@ async function StudentsSection({ searchParams }: { searchParams: PageProps<"/stu
 
   const token = await requireToken(here);
   const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize), ...(q ? { q } : {}) });
-  const data = unwrap(await api<StudentPage>(`/students?${query}`, token), here);
+  const [students, me] = await Promise.all([
+    api<StudentPage>(`/students?${query}`, token),
+    api<{ user: User }>("/auth/me", token),
+  ]);
+  const data = unwrap(students, here);
+  const user = unwrap(me, here).user;
 
   return (
     <div className="flex flex-col gap-4">
+      {user.role === "admin" && <ImportPanel />}
       <StudentsTable page={data} q={q} />
     </div>
   );

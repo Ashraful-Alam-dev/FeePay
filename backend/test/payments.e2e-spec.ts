@@ -3,12 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { Db } from '../src/db/client';
-import {
-  idempotencyKeys,
-  invoices,
-  ledgerEntries,
-  payments,
-} from '../src/db/schema';
+import { idempotencyKeys, invoices, ledgerEntries, payments } from '../src/db/schema';
 import { LedgerWriter } from '../src/payments/ledger.writer';
 import { createTestApp, login, resetDb, seedBasics } from './helpers';
 
@@ -37,39 +32,19 @@ describe('Invoices, payments, idempotency, dashboard cache (C3)', () => {
   });
 
   const invoiceOf = async (studentId: string) =>
-    (
-      await db.select().from(invoices).where(eq(invoices.studentId, studentId))
-    )[0];
+    (await db.select().from(invoices).where(eq(invoices.studentId, studentId)))[0];
 
-  const pay = (
-    cookie: string,
-    invoiceId: string,
-    amount: string,
-    key = randomUUID(),
-  ) =>
-    http()
-      .post('/api/payments')
-      .set('Cookie', cookie)
-      .set('Idempotency-Key', key)
-      .send({ invoiceId, amount, method: 'cash' });
+  const pay = (cookie: string, invoiceId: string, amount: string, key = randomUUID()) =>
+    http().post('/api/payments').set('Cookie', cookie).set('Idempotency-Key', key).send({ invoiceId, amount, method: 'cash' });
 
   describe('invoice generation', () => {
     it('generating twice gives the same counts and one ledger row per invoice', async () => {
-      const first = await http()
-        .post(`/api/invoices/generate?period=${PERIOD}`)
-        .set('Cookie', admin)
-        .expect(201);
-      const second = await http()
-        .post(`/api/invoices/generate?period=${PERIOD}`)
-        .set('Cookie', admin)
-        .expect(201);
+      const first = await http().post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin).expect(201);
+      const second = await http().post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin).expect(201);
       expect(first.body.created).toBe(2);
       expect(second.body.created).toBe(0);
 
-      const { rows } = await db.execute<{
-        invoices: number;
-        ledger: number;
-      }>(sql`
+      const { rows } = await db.execute<{ invoices: number; ledger: number }>(sql`
         SELECT (SELECT count(*)::int FROM invoices) AS invoices,
                (SELECT count(*)::int FROM ledger_entries WHERE type = 'invoice') AS ledger`);
       expect(rows[0]).toEqual({ invoices: 2, ledger: 2 });
@@ -77,60 +52,34 @@ describe('Invoices, payments, idempotency, dashboard cache (C3)', () => {
 
     it('two generations at the same moment still create each invoice once', async () => {
       const results = await Promise.all(
-        [1, 2, 3].map(() =>
-          http()
-            .post(`/api/invoices/generate?period=${PERIOD}`)
-            .set('Cookie', admin),
-        ),
+        [1, 2, 3].map(() => http().post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin)),
       );
-      expect(
-        results.map((r) => r.body.created).reduce((a, b) => a + b, 0),
-      ).toBe(2);
+      expect(results.map((r) => r.body.created).reduce((a, b) => a + b, 0)).toBe(2);
       const ledger = await db.select().from(ledgerEntries);
       expect(ledger).toHaveLength(2);
     });
 
     it('staff cannot generate; a bad period is rejected', async () => {
-      await http()
-        .post(`/api/invoices/generate?period=${PERIOD}`)
-        .set('Cookie', staff)
-        .expect(403);
-      await http()
-        .post('/api/invoices/generate?period=2026-12-05')
-        .set('Cookie', admin)
-        .expect(400);
+      await http().post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', staff).expect(403);
+      await http().post('/api/invoices/generate?period=2026-12-05').set('Cookie', admin).expect(400);
     });
   });
 
   describe('payments', () => {
     let invoiceId: string;
     beforeEach(async () => {
-      await http()
-        .post(`/api/invoices/generate?period=${PERIOD}`)
-        .set('Cookie', admin)
-        .expect(201);
+      await http().post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin).expect(201);
       invoiceId = (await invoiceOf(seed.studentA.id)).id; // 1,000 BDT
     });
 
     it('a partial then a final payment: exact balances and ledger', async () => {
       const r1 = await pay(staff, invoiceId, '333.33').expect(201);
-      expect(r1.body.invoice).toMatchObject({
-        amountPaid: '333.33',
-        remaining: '666.67',
-        status: 'partial',
-      });
+      expect(r1.body.invoice).toMatchObject({ amountPaid: '333.33', remaining: '666.67', status: 'partial' });
       const r2 = await pay(staff, invoiceId, '666.67').expect(201);
-      expect(r2.body.invoice).toMatchObject({
-        amountPaid: '1000.00',
-        remaining: '0.00',
-        status: 'paid',
-      });
+      expect(r2.body.invoice).toMatchObject({ amountPaid: '1000.00', remaining: '0.00', status: 'paid' });
       await pay(staff, invoiceId, '1').expect(400); // already paid
 
-      const ledger = await db
-        .select()
-        .from(ledgerEntries)
-        .where(eq(ledgerEntries.invoiceId, invoiceId));
+      const ledger = await db.select().from(ledgerEntries).where(eq(ledgerEntries.invoiceId, invoiceId));
       expect(ledger.map((l) => [l.type, l.amount, l.balanceAfter])).toEqual(
         expect.arrayContaining([
           ['invoice', '1000.00', '1000.00'],
@@ -141,9 +90,7 @@ describe('Invoices, payments, idempotency, dashboard cache (C3)', () => {
     });
 
     it('10 parallel 500 BDT payments on a 1,000 BDT invoice → exactly 2 succeed', async () => {
-      const results = await Promise.all(
-        Array.from({ length: 10 }, () => pay(staff, invoiceId, '500')),
-      );
+      const results = await Promise.all(Array.from({ length: 10 }, () => pay(staff, invoiceId, '500')));
       const codes = results.map((r) => r.status).sort();
       expect(codes.filter((c) => c === 201)).toHaveLength(2);
       expect(codes.filter((c) => c === 400)).toHaveLength(8);
@@ -170,10 +117,7 @@ describe('Invoices, payments, idempotency, dashboard cache (C3)', () => {
   describe('Idempotency-Key', () => {
     let invoiceId: string;
     beforeEach(async () => {
-      await http()
-        .post(`/api/invoices/generate?period=${PERIOD}`)
-        .set('Cookie', admin)
-        .expect(201);
+      await http().post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin).expect(201);
       invoiceId = (await invoiceOf(seed.studentA.id)).id;
     });
 
@@ -194,10 +138,7 @@ describe('Invoices, payments, idempotency, dashboard cache (C3)', () => {
 
     it('two simultaneous requests with one key → one payment', async () => {
       const key = randomUUID();
-      const results = await Promise.all([
-        pay(staff, invoiceId, '200', key),
-        pay(staff, invoiceId, '200', key),
-      ]);
+      const results = await Promise.all([pay(staff, invoiceId, '200', key), pay(staff, invoiceId, '200', key)]);
       const codes = results.map((r) => r.status);
       expect(codes).toContain(201);
       expect(codes.every((c) => c === 201 || c === 409)).toBe(true);
@@ -205,37 +146,21 @@ describe('Invoices, payments, idempotency, dashboard cache (C3)', () => {
     });
 
     it('a missing key is refused', async () => {
-      await http()
-        .post('/api/payments')
-        .set('Cookie', staff)
-        .send({ invoiceId, amount: '1', method: 'cash' })
-        .expect(400);
+      await http().post('/api/payments').set('Cookie', staff).send({ invoiceId, amount: '1', method: 'cash' }).expect(400);
     });
   });
 
   describe('dashboard cache', () => {
     it('second read is cached; a payment makes it fresh at once', async () => {
-      await http()
-        .post(`/api/invoices/generate?period=2026-12-01`)
-        .set('Cookie', admin)
-        .expect(201);
+      await http().post(`/api/invoices/generate?period=2026-12-01`).set('Cookie', admin).expect(201);
       const invoiceId = (await invoiceOf(seed.studentA.id)).id;
 
-      const d1 = await http()
-        .get('/api/dashboard')
-        .set('Cookie', staff)
-        .expect(200);
-      const d2 = await http()
-        .get('/api/dashboard')
-        .set('Cookie', staff)
-        .expect(200);
+      const d1 = await http().get('/api/dashboard').set('Cookie', staff).expect(200);
+      const d2 = await http().get('/api/dashboard').set('Cookie', staff).expect(200);
       expect(d2.body.computedAt).toBe(d1.body.computedAt); // served from the cache
 
       await pay(staff, invoiceId, '250').expect(201);
-      const d3 = await http()
-        .get('/api/dashboard')
-        .set('Cookie', staff)
-        .expect(200);
+      const d3 = await http().get('/api/dashboard').set('Cookie', staff).expect(200);
       expect(d3.body.computedAt).not.toBe(d1.body.computedAt);
       expect(d3.body.outstanding).toBe('750.00');
     });
@@ -261,14 +186,8 @@ describe('Atomic payment: a failed ledger insert leaves nothing behind (C3)', ()
     await resetDb(db);
     const seed = await seedBasics(db);
     const admin = await login(app, 'admin@test.local');
-    await request(app.getHttpServer())
-      .post(`/api/invoices/generate?period=${PERIOD}`)
-      .set('Cookie', admin)
-      .expect(201);
-    const [inv] = await db
-      .select()
-      .from(invoices)
-      .where(eq(invoices.studentId, seed.studentA.id));
+    await request(app.getHttpServer()).post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin).expect(201);
+    const [inv] = await db.select().from(invoices).where(eq(invoices.studentId, seed.studentA.id));
 
     await request(app.getHttpServer())
       .post('/api/payments')
@@ -277,18 +196,10 @@ describe('Atomic payment: a failed ledger insert leaves nothing behind (C3)', ()
       .send({ invoiceId: inv.id, amount: '500', method: 'bkash' })
       .expect(500);
 
-    const [after] = await db
-      .select()
-      .from(invoices)
-      .where(eq(invoices.id, inv.id));
+    const [after] = await db.select().from(invoices).where(eq(invoices.id, inv.id));
     expect(after).toMatchObject({ amountPaid: '0.00', status: 'unpaid' });
     expect(await db.select().from(payments)).toHaveLength(0);
-    expect(
-      await db
-        .select()
-        .from(ledgerEntries)
-        .where(eq(ledgerEntries.type, 'payment')),
-    ).toHaveLength(0);
+    expect(await db.select().from(ledgerEntries).where(eq(ledgerEntries.type, 'payment'))).toHaveLength(0);
     expect(await db.select().from(idempotencyKeys)).toHaveLength(0); // key freed for a retry
   });
 });
