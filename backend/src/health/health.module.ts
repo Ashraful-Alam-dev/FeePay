@@ -16,6 +16,7 @@ import type { Response } from 'express';
 import Redis from 'ioredis';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
+import { Public } from '../auth/auth.types';
 
 type Check = 'up' | 'down';
 
@@ -76,7 +77,8 @@ export class HealthService implements OnApplicationShutdown {
 export class HealthController {
   constructor(private readonly health: HealthService) {}
 
-  /** 200 when PostgreSQL and Redis both answer, 503 otherwise. */
+  /** 200 when PostgreSQL and Redis both answer, 503 otherwise. No login needed. */
+  @Public()
   @Get()
   @HttpCode(HttpStatus.OK)
   async get(@Res({ passthrough: true }) res: Response) {
