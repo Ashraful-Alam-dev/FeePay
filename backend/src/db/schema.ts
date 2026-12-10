@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   check,
   date,
+  index,
   integer,
   jsonb,
   numeric,
@@ -12,6 +13,7 @@ import {
   timestamp,
   unique,
   uuid,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 // Money is numeric(12,2) in BDT. node-postgres returns it as a string;
@@ -36,6 +38,14 @@ export const paymentMethod = pgEnum('payment_method', [
   'bkash',
   'nagad',
   'bank',
+]);
+// Monthly tuition comes from the fee plan; the others are one-off invoices added by staff.
+export const feeType = pgEnum('fee_type', [
+  'tuition',
+  'admission',
+  'exam',
+  'transport',
+  'other',
 ]);
 export const ledgerType = pgEnum('ledger_type', [
   'invoice',
@@ -107,18 +117,33 @@ export const feePlans = pgTable(
   ],
 );
 
-export const students = pgTable('students', {
-  id: id(),
-  studentCode: text('student_code').notNull().unique(),
-  name: text('name').notNull(),
-  batch: text('batch').notNull(),
-  guardianPhone: text('guardian_phone').notNull(),
-  feePlanId: uuid('fee_plan_id')
-    .notNull()
-    .references(() => feePlans.id),
-  status: studentStatus('status').notNull().default('active'),
-  createdAt: createdAt(),
-});
+export const students = pgTable(
+  'students',
+  {
+    id: id(),
+    studentCode: text('student_code').notNull().unique(),
+    name: text('name').notNull(),
+    batch: text('batch').notNull(),
+    guardianPhone: text('guardian_phone').notNull(),
+    feePlanId: uuid('fee_plan_id')
+      .notNull()
+      .references(() => feePlans.id),
+    status: studentStatus('status').notNull().default('active'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // Only the indexes the /students list query uses (C2, EXPLAIN in learning.md).
+    // text_pattern_ops lets a btree index answer  lower(col) LIKE 'abc%'  in any collation.
+    index('students_name_search_idx').on(
+      sql`lower(${t.name}) text_pattern_ops`,
+    ),
+    index('students_code_search_idx').on(
+      sql`lower(${t.studentCode}) text_pattern_ops`,
+    ),
+    // Staff list without a search: WHERE batch = $1 ORDER BY name, id LIMIT 20.
+    index('students_batch_name_idx').on(t.batch, t.name, t.id),
+  ],
+);
 
 export const invoices = pgTable(
   'invoices',
@@ -128,6 +153,8 @@ export const invoices = pgTable(
       .notNull()
       .references(() => students.id),
     period: date('period').notNull(), // first day of the month, e.g. 2026-12-01
+    feeType: feeType('fee_type').notNull().default('tuition'),
+    title: text('title'), // e.g. "Mid-term exam"; null for tuition
     amountDue: money('amount_due').notNull(),
     lateFee: money('late_fee').notNull().default('0'),
     amountPaid: money('amount_paid').notNull().default('0'),
@@ -137,7 +164,10 @@ export const invoices = pgTable(
   },
   (t) => [
     // The last guard against generating the same month twice (C3).
-    unique('invoices_student_period_unique').on(t.studentId, t.period),
+    // Only tuition is one-per-month; a student can have many one-off fees in a month.
+    uniqueIndex('invoices_student_period_tuition_unique')
+      .on(t.studentId, t.period)
+      .where(sql`${t.feeType} = 'tuition'`),
     check(
       'invoices_period_is_first_day',
       sql`EXTRACT(DAY FROM ${t.period}) = 1`,
@@ -163,6 +193,9 @@ export const payments = pgTable(
     amount: money('amount').notNull(),
     method: paymentMethod('method').notNull(),
     idempotencyKey: text('idempotency_key').notNull().unique(),
+    // Transaction ID read from an uploaded bKash/Nagad/bank screenshot.
+    // UNIQUE: one real transaction can pay only once, whoever uploads it.
+    trxId: text('trx_id').unique(),
     recordedBy: uuid('recorded_by')
       .notNull()
       .references(() => users.id),
@@ -172,20 +205,25 @@ export const payments = pgTable(
 );
 
 // Append-only: rows are never updated or deleted (D-007).
-export const ledgerEntries = pgTable('ledger_entries', {
-  id: id(),
-  studentId: uuid('student_id')
-    .notNull()
-    .references(() => students.id),
-  invoiceId: uuid('invoice_id')
-    .notNull()
-    .references(() => invoices.id),
-  paymentId: uuid('payment_id').references(() => payments.id),
-  type: ledgerType('type').notNull(),
-  amount: money('amount').notNull(), // signed: + adds to what is owed, - reduces it
-  balanceAfter: money('balance_after').notNull(), // the invoice's remaining balance
-  createdAt: createdAt(),
-});
+export const ledgerEntries = pgTable(
+  'ledger_entries',
+  {
+    id: id(),
+    studentId: uuid('student_id')
+      .notNull()
+      .references(() => students.id),
+    invoiceId: uuid('invoice_id')
+      .notNull()
+      .references(() => invoices.id),
+    paymentId: uuid('payment_id').references(() => payments.id),
+    type: ledgerType('type').notNull(),
+    amount: money('amount').notNull(), // signed: + adds to what is owed, - reduces it
+    balanceAfter: money('balance_after').notNull(), // the invoice's remaining balance
+    createdAt: createdAt(),
+  },
+  // The student page reads a student's ledger (no other index covers student_id).
+  (t) => [index('ledger_entries_student_idx').on(t.studentId, t.createdAt)],
+);
 
 export const idempotencyKeys = pgTable(
   'idempotency_keys',

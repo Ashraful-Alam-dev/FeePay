@@ -41,7 +41,7 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes).
 **Context:** monthly invoices and daily late fees need a clock.
 **Options:** (a) `@nestjs/schedule` in the worker that adds BullMQ jobs; (b) BullMQ Job Schedulers (`upsertJobScheduler`); (c) OS cron.
 **Decision:** (a). The cron is an alarm clock; the queue gives retries, history and dedup.
-**Scaling:** with 2 workers every cron fires twice. Deterministic jobIds (`late-fees-2026-12-10`) drop the second add while the first job is in Redis, and idempotent SQL makes a second run change nothing. Full comparison of proper fixes comes in C4.
+**Scaling:** with 2 workers every cron fires twice. Deterministic jobIds (`late-fees-2026-12-10`) drop the second add while the first job is in Redis, and idempotent SQL makes a second run change nothing. Proper fixes are compared in D-022.
 **Revisit when:** we run more than one worker in production.
 
 ## D-006: `numeric(12,2)` + `decimal.js` for money (2026-12-11) · Accepted
@@ -151,3 +151,44 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes).
 - **Migrations:** `drizzle-kit generate` writes SQL files that are committed and read; `drizzle-kit migrate` applies them. No `drizzle-kit push`.
 **Scaling:** none of these limit scaling. scrypt is deliberately slow (CPU) per login, which the login rate limit (C2) keeps in check.
 **Revisit when:** we need a new enum value often (then switch that column to text + CHECK).
+
+## D-020: Own small rate-limit guard instead of `@nestjs/throttler` (2026-12-11) · Accepted
+**Context:** `@nestjs/throttler` 6.8 (the latest) is published only as CommonJS and `require()`s `@nestjs/common`, which is ESM only in NestJS 12. Node 22.15 runs that fine, but Jest (D-014) cannot load it, so no test file that boots the app could run.
+**Options:** (a) upgrade Node.js to 24.9+ so Jest can `require()` ESM; (b) **write a ~40-line guard**: fixed window per (route, client IP), in memory, `429` + `Retry-After`; (c) skip the rate-limit test.
+**Decision:** (b), made while you were away so the work could continue; approved by you on 2026-12-11. `src/common/rate-limit.guard.ts`, used with `@UseGuards(RateLimitGuard)` + `@RateLimit({ limit, windowMs })`. Login: 5 per 15 min. Upload sign: 20 per 10 min. Start import: 10 per 10 min. `@nestjs/throttler` was uninstalled.
+**Scaling:** same as D-004: counters live in one process; two API instances double the limit. Production: the same counter in Redis (`INCR` + `EXPIRE`).
+**Complexity cost:** our own code to maintain; fixed windows allow a burst at a window edge (up to 2× the limit in a short time). Good enough for login.
+**Revisit when:** Node.js is upgraded (then (a) is possible), or a second API instance runs.
+
+## D-021: Browser talks only to Next.js; `/api/*` is proxied; session renewal route (2026-12-11) · Accepted
+**Context:** cookies must be first-party and httpOnly, server components must call the API with the user's token, and `'use cache'` functions cannot read `cookies()`.
+**Decisions:**
+- `next.config.ts` rewrites `/api/:path*` to the NestJS API (`API_URL`). The browser sees one origin, so no CORS and the API's `Set-Cookie` lands on the web origin. All API routes moved under the `/api` prefix (`configureApp()` in `app.setup.ts`, shared by `main.ts` and the tests). `API_URL` replaces `NEXT_PUBLIC_API_URL` in `frontend/.env.local`: the browser never needs the API address, so nothing is exposed (updates D-015).
+- The refresh cookie's path is `/api/auth` (the spec said `/auth/refresh`) so that refresh, logout and the renew route all receive it, and no other route does.
+- `GET /api/auth/renew?next=…` is a Next.js route handler (file routes win over rewrites). Pages that find no access cookie or get a 401 send the browser there; it rotates the refresh token and returns to the page, or goes to `/login`. `next` must start with `/` and not `//` (no open redirect).
+- `'use cache'` functions take the access token as an **argument**, so it is part of the cache key: each user (and each 15-minute token) has its own entries, and one batch's data can never be served to another batch's staff. 4xx answers are returned as values (safe to cache for that token); 5xx and network errors throw (never cached).
+**Scaling:** the Next.js cache is in one process (D-018).
+**Complexity cost:** one extra hop (web → api) for browser calls; cache entries are per user, so the hit rate is lower than a shared cache would give.
+**Revisit when:** the API is deployed on its own domain, or many users share the same view.
+
+## D-022: Cron in two workers: the fixes compared (2026-12-11) · Accepted (spec)
+**Context:** `@nestjs/schedule` runs in every worker process, so with N workers every cron fires N times.
+**What we do now:** deterministic jobIds (`late-fees-2026-12-11`) make BullMQ ignore a second add while the first job is still in Redis (completed jobs are kept 7 days), and every processor's SQL is idempotent, so even a second run changes nothing. Checked by hand on 2026-12-11: two workers running together, one `job_runs` row per `run_key`.
+**Proper fixes:**
+| Fix | How | Cost |
+|---|---|---|
+| BullMQ Job Schedulers | `queue.upsertJobScheduler('late-fees', { pattern, tz })`: Redis holds the schedule and makes one job per tick, however many workers run | Schedule lives in Redis: a wiped Redis loses it until the next start re-upserts it |
+| A lock | Cron handler takes a Redis/PostgreSQL lock (`pg_try_advisory_lock`) before adding the job | Lock expiry and crash handling to get right |
+| One scheduler process | Run cron in a separate single-instance process; workers only process | One more process to deploy and watch |
+**Revisit when:** we run more than one worker in production; Job Schedulers is the first choice.
+
+## D-023: Cloudinary keeps the `.csv` extension on raw uploads (2026-12-11) · Accepted (bug fix)
+**Context:** found in the browser test: for raw files Cloudinary appends the uploaded file's extension to the signed `public_id` (`feeflow-imports/<uuid>.csv`), so `POST /api/imports` rejected it.
+**Decision:** the browser always uploads the file as `upload.csv`, and the API accepts the signed id with an optional `.csv` suffix (still only our folder and a UUID). The import tests now use `.csv` ids.
+
+## D-024: Payments from a screenshot are approved automatically
+
+- **Status:** Accepted (owner's choice)
+- **Decision:** Staff upload a bKash, Nagad or bank screenshot. Local OCR (tesseract.js, no outside API key) reads the TrxID, amount and method, and the payment is recorded at once, with no manual approval.
+- **Guards:** `payments.trx_id` is UNIQUE, so one transaction pays only once, whoever uploads it. The amount still cannot exceed the invoice balance, and the usual row lock and ledger apply.
+- **Known risk:** A fake or edited screenshot is accepted. Only checking the TrxID against the bKash/Nagad merchant API would close that.
