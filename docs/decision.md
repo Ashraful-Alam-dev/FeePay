@@ -1,0 +1,153 @@
+# FeeFlow Lite: decisions
+
+Each entry: Context · Options · Decision · Scaling · Revisit when.
+Status is **Accepted** (you approved) or **Proposed** (waiting for your yes).
+
+---
+
+## D-001: Stack (2026-12-11) · Accepted
+**Context:** we need a typed full-stack setup that is common and well documented.
+**Options:** (a) Next.js + NestJS + PostgreSQL + Drizzle; (b) Next.js only with route handlers; (c) Express + Prisma.
+**Decision:** (a). NestJS gives modules, guards and DI that make auth and jobs easy to show. Drizzle keeps SQL visible, which matters for locks and `ON CONFLICT`.
+**Scaling:** all parts run as several instances; limits are listed in D-004 and D-005.
+**Revisit when:** never for this project.
+
+## D-002: Three processes: web, api, worker (2026-12-11) · Accepted
+**Context:** jobs and cron must not slow down or crash HTTP requests.
+**Options:** (a) one process does everything; (b) api + separate worker; (c) one service per queue.
+**Decision:** (b) plus the web app. The worker uses `NestFactory.createApplicationContext` (no HTTP).
+**Scaling:** api and worker scale on their own.
+**Complexity cost:** two Nest entry points and two terminals to run.
+**Revisit when:** one queue needs very different resources from the others.
+
+## D-003: BullMQ on hosted Redis Cloud; PostgreSQL is the source of truth (2026-12-11) · Accepted
+**Context:** jobs need a queue. Nothing may be installed locally except Node.js (no Docker, no WSL). Money data must never depend on Redis.
+**Options:** (a) BullMQ on Redis in WSL; (b) pg-boss (queue in PostgreSQL); (c) **BullMQ on Redis Cloud** (redis.io free plan, hosted like Neon).
+**Decision:** (c), chosen by you. Redis holds only BullMQ queues, with `maxmemory-policy noeviction`. All state (import progress, run history) is in PostgreSQL, and the worker re-adds unfinished work on start-up (reconciliation).
+**History:** briefly switched to pg-boss the same day, then reverted to BullMQ + Redis Cloud.
+**Scaling:** many workers share one queue; each job goes to one worker.
+**Complexity cost:** one more hosted service and URL; network delay on every Redis command (BullMQ is chatty), fine for learning. The free plan is small (about 30 MB) and may not offer disk persistence, so a lost queue is a real case, which reconciliation covers.
+**Checked 2026-12-11:** Redis 8.8.0, connection and auth OK. `maxmemory-policy` was `volatile-lru` (must be changed to `noeviction` in the Redis Cloud console; `CONFIG SET` is blocked). AOF persistence is off (`aof_enabled:0`), so a restart can lose queued jobs; reconciliation covers this. The URL is `redis://` (not TLS), so traffic, including the password, is unencrypted.
+**Revisit when:** job volume outgrows the free plan, or we need Redis HA.
+
+## D-004: In-memory cache and rate limiting (2026-12-11) · Accepted
+**Context:** we need caching and rate limiting without extra infrastructure.
+**Options:** (a) in-memory stores; (b) shared stores (Redis or PostgreSQL); (c) none.
+**Decision:** (a). Correct only with **one API instance**.
+**Scaling:** with 2+ instances, each has its own cache (stale reads) and its own counters (limits multiply). Fix: a shared store (Redis is the usual choice).
+**Revisit when:** we run a second API instance.
+
+## D-005: `@nestjs/schedule` in the worker, and it only adds jobs (2026-12-11) · Accepted
+**Context:** monthly invoices and daily late fees need a clock.
+**Options:** (a) `@nestjs/schedule` in the worker that adds BullMQ jobs; (b) BullMQ Job Schedulers (`upsertJobScheduler`); (c) OS cron.
+**Decision:** (a). The cron is an alarm clock; the queue gives retries, history and dedup.
+**Scaling:** with 2 workers every cron fires twice. Deterministic jobIds (`late-fees-2026-12-10`) drop the second add while the first job is in Redis, and idempotent SQL makes a second run change nothing. Full comparison of proper fixes comes in C4.
+**Revisit when:** we run more than one worker in production.
+
+## D-006: `numeric(12,2)` + `decimal.js` for money (2026-12-11) · Accepted
+**Context:** JS floats drift (`0.1 + 0.2`), and node-postgres returns `numeric` as a string.
+**Options:** (a) numeric + decimal.js; (b) integer paisa; (c) float.
+**Decision:** (a), with CHECK constraints in the DB.
+**Complexity cost:** every money value passes through `money.ts`.
+**Revisit when:** never.
+
+## D-007: Append-only ledger (2026-12-11) · Accepted
+**Context:** we need a history of every money change that can be audited.
+**Options:** (a) append-only `ledger_entries`; (b) only update invoice totals.
+**Decision:** (a). Rows are never updated or deleted; corrections are new rows.
+**Scaling:** grows forever; at 5,000 students it is small (numbers in `system-design.md`).
+**Revisit when:** the table reaches tens of millions of rows (then partition by year).
+
+## D-008: Access JWT + rotating refresh token in secure cookies (2026-12-11) · Accepted
+**Context:** you asked for refresh tokens and secure cookies. The original prompt also said "single JWT, no refresh token", which contradicts this.
+**Options:** (a) one long JWT in a cookie; (b) short access JWT + rotating refresh token stored hashed in DB; (c) server-side sessions.
+**Decision:** (b). Access 15 min, refresh 7 days, both httpOnly + Secure + SameSite=Lax. Reuse of a revoked refresh token revokes the whole family. Browsers treat `localhost` as secure, so it works in local dev without HTTPS.
+**Scaling:** access check needs no DB; refresh hits the DB once per 15 min per user.
+**Complexity cost:** one table, a refresh endpoint, and web-side retry on 401.
+**Revisit when:** we need "log out all devices" UI or SSO.
+
+## D-009: Integration tests on real PostgreSQL and Redis (2026-12-11) · Accepted
+**Context:** locks, constraints and job retries are the point; mocks would hide them.
+**Options:** (a) real services; (b) mocks; (c) pg-mem.
+**Decision:** (a). Tests use the `neondb_test` database and the same Redis Cloud database with a separate BullMQ key prefix (the free plan has only one logical database). Tables and test queues are reset before each test.
+**Complexity cost:** slower tests (network); internet needed.
+**Revisit when:** tests get too slow.
+
+## D-010: One module = one commit; you commit (2026-12-11) · Accepted
+**Context:** a learning project needs small, reviewable steps.
+**Decision:** the assistant stops after each module with a commit handoff and waits for "committed".
+
+## D-011: Nothing installed locally except Node.js; hosted services only (2026-12-11) · Accepted (replaces "Redis in WSL")
+**Context:** you decided not to run Docker, WSL or any local service.
+**Options:** (a) Redis in WSL; (b) Memurai on Windows; (c) hosted services: Neon, Redis Cloud, Cloudinary.
+**Decision:** (c). Running the project needs only Node.js, internet, and the URLs/keys in `.env`.
+**Complexity cost:** network delay; free-plan limits; no offline work.
+**Revisit when:** latency or free-plan limits get in the way.
+
+## D-012: Uploads straight to Cloudinary with a signed request (2026-12-11) · Accepted
+**Context:** you asked for signed Cloudinary uploads. The original prompt also described Multer + local disk, which contradicts this.
+**Options:** (a) browser → Cloudinary with a backend signature; (b) browser → API (Multer) → disk.
+**Decision:** (a). The API signs a random `public_id`, `type: authenticated` (private), `resource_type: raw`. After upload, the API checks size ≤ 5 MB and the CSV header before creating the import.
+**Scaling:** files never pass through the API; works with many API instances.
+**Complexity cost:** the content check happens after upload, not during it; orphan files need cleanup later (out of scope, noted).
+**Revisit when:** we need virus scanning or strict pre-upload checks.
+
+## D-013: Hosted PostgreSQL on Neon (2026-12-11) · Accepted
+**Context:** you provided a Neon database.
+**Options:** (a) Neon; (b) local PostgreSQL 18 (installed).
+**Decision:** (a) for the app. The given URL is the **direct** (non-pooler) endpoint, which suits migrations and `FOR UPDATE` transactions.
+**Scaling:** Neon's pooler endpoint helps when connections grow.
+**Complexity cost:** network latency from Bangladesh to Singapore (~50–80 ms per query); Neon may sleep when idle, so the first request is slower.
+**Test database:** you chose Neon (2026-12-11). Tests use a separate database, `neondb_test`, on the same Neon project and branch, because tests truncate tables. A separate database needs no Neon API key and shares the same credentials.
+**Revisit when:** tests feel slow because of network latency; then switch tests to local PostgreSQL 18 (already installed).
+
+## D-014: Jest runs in ESM mode for the API (2026-12-11) · Accepted
+**Context:** NestJS 12 packages are ESM only. Jest 30 under Node.js 22.15 cannot `require()` them from a CommonJS test file, and the scaffold's default unit test failed with "Must use import to load ES Module".
+**Options:** (a) upgrade Node.js to 24.9+ and keep CommonJS tests; (b) run Jest in ESM mode (`extensionsToTreatAsEsm`, `ts-jest` with `useESM`, `--experimental-vm-modules`); (c) switch the API to Vitest, which NestJS 12 uses by default for ESM projects.
+**Decision:** (b). It keeps Jest, as the plan requires, and needs no change to the developer's Node.js installation. `tsconfig.spec.json` compiles tests as ESM while the app itself stays CommonJS, which NestJS supports.
+**Complexity cost:** every Jest run prints an ExperimentalWarning, and the test config is slightly more involved.
+**Revisit when:** Node.js is upgraded to 24.9+ (then plain CommonJS Jest works) or we decide to move the API to ESM/Vitest.
+
+## D-015: One env file per app (2026-12-11) · Accepted
+**Context:** a single `.env` at the repo root was meant to serve api, worker and web. Next.js only loads env files from its own folder (`frontend/`), and the frontend must never be able to read backend secrets.
+**Options:** (a) one root `.env`, backend loads `../.env`, frontend gets a copy of its values; (b) **one file per app**: `backend/.env` and `frontend/.env.local`, each with its own `.env.example`.
+**Decision:** (b), chosen by you. `backend/.env` holds every secret and serves both the API and the worker (same folder). `frontend/.env.local` holds only `NEXT_PUBLIC_API_URL`. Only `NEXT_PUBLIC_*` values are sent to the browser.
+**Scaling:** matches how each app is deployed on its own; each deployment gets its own env settings.
+**Complexity cost:** two example files to keep current; a value both apps need (the API URL / web origin) is written in both.
+**Revisit when:** we add a shared package that needs config from both apps.
+
+## D-016: 5 commits instead of 14 modules (2026-12-11) · Accepted
+**Context:** you asked for only 4–5 commits.
+**Options:** (a) keep 14 small modules; (b) **5 commits grouped by area**: foundation, access, money, background work, write-up; (c) 4 commits (write-up folded into C4).
+**Decision:** (b), chosen by you. All 18 concepts are kept. The M00 skeleton becomes the first part of C1 and is committed with it.
+**Complexity cost:** each commit is larger and harder to review; a mistake found late means a bigger diff. Inside each commit we still work problem by problem (Explain → Build → Test → Document).
+**Revisit when:** a commit gets too big to review; then split it.
+
+## D-017: shadcn-table for the 3 lists (2026-12-11) · Accepted
+**Context:** you asked to use [anindosarker/shadcn-table](https://github.com/anindosarker/shadcn-table) where it fits, at a basic level. It is a TanStack Table v9 data table, copied into the project with the shadcn CLI (`components/ui/shadcn-table/`).
+**Options:** (a) shadcn-table for the students, invoices/ledger and job-run lists; (b) plain HTML tables with Tailwind; (c) TanStack Table directly.
+**Decision:** (a). Students: server-side pagination and search, so the database does the work (concept 4). Invoices, ledger, job runs: client-side sorting only. No other features.
+**Base:** **Base UI** (the README's quick start), approved by you. The install needs `shadcn init` in `frontend/`, which adds `components.json` and some shadcn/ui parts.
+**Complexity cost:** many copied files and a few new packages (TanStack Table, lucide-react and others) for 3 tables; the table becomes a client component, so data is fetched on the server and passed in.
+**Revisit when:** the copied code gets in the way of learning; then fall back to (b).
+
+## D-018: Next.js `cacheComponents` mode on (2026-12-11) · Accepted
+**Context:** the frontend skeleton turned on `cacheComponents: true` in `next.config.ts` (Next.js 16.5). It changes how pages are cached.
+**Options:** (a) **keep it on**: cache with `'use cache'`, tag with `cacheTag()`, refresh with `revalidateTag()` / `updateTag()`; (b) turn it off and use the older `fetch(url, { next: { tags } })` style.
+**Decision:** (a), approved by you. It is the current model in the installed version. Exact function names are checked against the installed Next.js docs in C3.
+**Scaling:** the Next.js cache lives in one server process by default; several frontend instances would need a shared cache handler.
+**Complexity cost:** a newer model with fewer tutorials; uncached data must sit inside `<Suspense>`.
+**Revisit when:** it blocks a page in C2–C4.
+
+## D-019: C1 foundation choices (2026-12-11) · Accepted
+**Context:** C1 needed answers on config, password hashing, seed data, column types and migrations. You chose the recommended answers.
+**Decisions:**
+- **Config:** `@nestjs/config` + `class-validator`. The backend refuses to start if a required value is missing or invalid.
+- **Password hashing:** Node's built-in `crypto.scrypt` (random 16-byte salt, 64-byte key, compared with `timingSafeEqual`). No new package. `bcryptjs` and `argon2` were the alternatives.
+- **Seed passwords:** read from `SEED_ADMIN_PASSWORD` / `SEED_STAFF_PASSWORD` in `backend/.env`, never written in code.
+- **Status columns:** PostgreSQL enums (Drizzle `pgEnum`). The database rejects any other value. Adding a value later needs a migration.
+- **Batch:** a plain text column on `users` and `students`; no batches table.
+- **Seed fee plans:** "Monthly Standard" 2,000 BDT (due 10th, late fee 200) and "Monthly Premium" 3,500 BDT (due 10th, late fee 300).
+- **Migrations:** `drizzle-kit generate` writes SQL files that are committed and read; `drizzle-kit migrate` applies them. No `drizzle-kit push`.
+**Scaling:** none of these limit scaling. scrypt is deliberately slow (CPU) per login, which the login rate limit (C2) keeps in check.
+**Revisit when:** we need a new enum value often (then switch that column to text + CHECK).
