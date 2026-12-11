@@ -9,16 +9,33 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { dateTime } from "@/lib/format";
 import type { AuditPage, AuditRow } from "@/lib/types";
 
+// Columns default to an equal 180px, which left the message as narrow as the badge.
+// Short columns get fixed widths (grow: 0); the message takes the rest of the row and
+// shows at most two lines, with the full text on hover.
 const columns: ST_ColumnDef<AuditRow>[] = [
   {
     accessorKey: "createdAt",
     header: "When",
-    Cell: ({ row }) => <span className="whitespace-nowrap text-muted-foreground">{dateTime(row.original.createdAt)}</span>,
+    size: 170,
+    grow: 0,
+    Cell: ({ row }) => <span className="whitespace-nowrap tabular-nums text-muted-foreground">{dateTime(row.original.createdAt)}</span>,
   },
-  { accessorKey: "actor", header: "Who" },
+  {
+    accessorKey: "actor",
+    header: "Who",
+    size: 160,
+    grow: 0,
+    Cell: ({ row }) => (
+      <span className="block truncate" title={row.original.actor}>
+        {row.original.actor}
+      </span>
+    ),
+  },
   {
     accessorKey: "outcome",
     header: "Result",
+    size: 100,
+    grow: 0,
     Cell: ({ row }) =>
       row.original.outcome === "success" ? (
         <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Done</Badge>
@@ -29,7 +46,13 @@ const columns: ST_ColumnDef<AuditRow>[] = [
   {
     accessorKey: "message",
     header: "What happened",
-    Cell: ({ row }) => <span className="whitespace-normal">{row.original.message}</span>,
+    size: 520,
+    minSize: 320,
+    Cell: ({ row }) => (
+      <span className="line-clamp-2 whitespace-normal leading-snug" title={row.original.message}>
+        {row.original.message}
+      </span>
+    ),
   },
 ];
 
