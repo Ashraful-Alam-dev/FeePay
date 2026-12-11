@@ -44,6 +44,7 @@ const ACTIONS: Record<string, string> = {
   'POST /api/job-runs/:name/run': 'run a scheduled job',
   'GET /api/imports': 'view imports',
   'GET /api/dashboard': 'view the dashboard',
+  'GET /api/dashboard/report': 'download the summary report',
   'GET /api/audit': 'view the audit log',
   'GET /api/staff/performance': 'view staff performance',
   'GET /api/staff/me': 'open their collections page',

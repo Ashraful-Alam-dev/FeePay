@@ -1,0 +1,231 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import type { Db } from '../db/client';
+import { DB } from '../db/database.module';
+
+/**
+ * The summary report's numbers for a date range (Dhaka dates, both ends included).
+ * Two bases, as on the dashboard:
+ * - "Billed" figures use invoices whose due date falls in the range.
+ * - "Cash received" uses payments recorded in the range (on any invoice).
+ * Outstanding and overdue are as of now for the invoices billed in the range.
+ */
+export interface ReportData {
+  from: string;
+  to: string;
+  generatedAt: string;
+  summary: {
+    activeStudents: number;
+    invoices: number;
+    billed: string;
+    paidOnBilled: string;
+    rate: string | null;
+    outstanding: string;
+    overdueInvoices: number;
+    lateFees: string;
+    payments: number;
+    cashReceived: string;
+  };
+  months: {
+    month: string;
+    billed: string;
+    paidOnBilled: string;
+    rate: string | null;
+    cashReceived: string;
+  }[];
+  batches: {
+    batch: string;
+    activeStudents: number;
+    billed: string;
+    paidOnBilled: string;
+    rate: string | null;
+    outstanding: string;
+    overdueInvoices: number;
+  }[];
+  methods: { method: string; payments: number; amount: string }[];
+  statuses: { status: string; invoices: number; amount: string }[];
+  feeTypes: {
+    feeType: string;
+    invoices: number;
+    billed: string;
+    paid: string;
+    outstanding: string;
+  }[];
+}
+
+// Payment and ledger times are timestamptz: compare their Dhaka calendar date.
+const dhakaDay = (col: string) =>
+  sql.raw(`(${col} AT TIME ZONE 'Asia/Dhaka')::date`);
+
+@Injectable()
+export class ReportService {
+  private readonly logger = new Logger(ReportService.name);
+
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  async build(from: string, to: string): Promise<ReportData> {
+    const billedIn = sql`i.due_date BETWEEN ${from}::date AND ${to}::date`;
+    const paidIn = sql`${dhakaDay('p.created_at')} BETWEEN ${from}::date AND ${to}::date`;
+
+    const [summary, months, batches, methods, statuses, feeTypes] =
+      await Promise.all([
+        this.db.execute<{
+          active_students: number;
+          invoices: number;
+          billed: string;
+          paid_on_billed: string;
+          outstanding: string;
+          overdue: number;
+          late_fees: string;
+          payments: number;
+          cash: string;
+        }>(sql`
+          SELECT
+            (SELECT count(*)::int FROM students WHERE status = 'active') AS active_students,
+            b.invoices, b.billed, b.paid_on_billed, b.outstanding, b.overdue,
+            (SELECT coalesce(sum(l.amount), 0)::numeric(12,2)::text FROM ledger_entries l
+               WHERE l.type = 'late_fee'
+                 AND ${dhakaDay('l.created_at')} BETWEEN ${from}::date AND ${to}::date) AS late_fees,
+            c.payments, c.cash
+          FROM (
+            SELECT count(*)::int AS invoices,
+              coalesce(sum(i.amount_due + i.late_fee), 0)::numeric(12,2)::text AS billed,
+              coalesce(sum(i.amount_paid), 0)::numeric(12,2)::text AS paid_on_billed,
+              coalesce(sum(i.amount_due + i.late_fee - i.amount_paid), 0)::numeric(12,2)::text AS outstanding,
+              (count(*) FILTER (WHERE i.status = 'overdue'))::int AS overdue
+            FROM invoices i WHERE ${billedIn}
+          ) b,
+          (
+            SELECT count(*)::int AS payments, coalesce(sum(p.amount), 0)::numeric(12,2)::text AS cash
+            FROM payments p WHERE ${paidIn}
+          ) c
+        `),
+        this.db.execute<{
+          month: string;
+          billed: string;
+          paid_on_billed: string;
+          cash: string;
+        }>(sql`
+          WITH m AS (
+            SELECT generate_series(date_trunc('month', ${from}::date), ${to}::date, interval '1 month')::date AS month
+          )
+          SELECT to_char(m.month, 'YYYY-MM-DD') AS month,
+            (SELECT coalesce(sum(i.amount_due + i.late_fee), 0)::numeric(12,2)::text FROM invoices i
+               WHERE ${billedIn} AND date_trunc('month', i.due_date)::date = m.month) AS billed,
+            (SELECT coalesce(sum(i.amount_paid), 0)::numeric(12,2)::text FROM invoices i
+               WHERE ${billedIn} AND date_trunc('month', i.due_date)::date = m.month) AS paid_on_billed,
+            (SELECT coalesce(sum(p.amount), 0)::numeric(12,2)::text FROM payments p
+               WHERE ${paidIn} AND date_trunc('month', ${dhakaDay('p.created_at')})::date = m.month) AS cash
+          FROM m ORDER BY m.month
+        `),
+        this.db.execute<{
+          batch: string;
+          active_students: number;
+          billed: string;
+          paid_on_billed: string;
+          outstanding: string;
+          overdue: number;
+        }>(sql`
+          SELECT s.batch,
+            (count(DISTINCT s.id) FILTER (WHERE s.status = 'active'))::int AS active_students,
+            coalesce(sum(i.amount_due + i.late_fee), 0)::numeric(12,2)::text AS billed,
+            coalesce(sum(i.amount_paid), 0)::numeric(12,2)::text AS paid_on_billed,
+            coalesce(sum(i.amount_due + i.late_fee - i.amount_paid), 0)::numeric(12,2)::text AS outstanding,
+            (count(i.id) FILTER (WHERE i.status = 'overdue'))::int AS overdue
+          FROM students s LEFT JOIN invoices i ON i.student_id = s.id AND ${billedIn}
+          GROUP BY s.batch ORDER BY s.batch
+        `),
+        this.db.execute<{ method: string; payments: number; amount: string }>(
+          sql`
+          SELECT p.method::text AS method, count(*)::int AS payments,
+            sum(p.amount)::numeric(12,2)::text AS amount
+          FROM payments p WHERE ${paidIn}
+          GROUP BY p.method ORDER BY sum(p.amount) DESC
+        `,
+        ),
+        this.db.execute<{ status: string; invoices: number; amount: string }>(
+          sql`
+          SELECT i.status::text AS status, count(*)::int AS invoices,
+            sum(i.amount_due + i.late_fee)::numeric(12,2)::text AS amount
+          FROM invoices i WHERE ${billedIn}
+          GROUP BY i.status
+          ORDER BY array_position(ARRAY['paid','partial','unpaid','overdue'], i.status::text)
+        `,
+        ),
+        this.db.execute<{
+          fee_type: string;
+          invoices: number;
+          billed: string;
+          paid: string;
+          outstanding: string;
+        }>(sql`
+          SELECT i.fee_type::text AS fee_type, count(*)::int AS invoices,
+            sum(i.amount_due + i.late_fee)::numeric(12,2)::text AS billed,
+            sum(i.amount_paid)::numeric(12,2)::text AS paid,
+            sum(i.amount_due + i.late_fee - i.amount_paid)::numeric(12,2)::text AS outstanding
+          FROM invoices i WHERE ${billedIn}
+          GROUP BY i.fee_type ORDER BY sum(i.amount_due + i.late_fee) DESC
+        `),
+      ]);
+
+    const s = summary.rows[0];
+    this.logger.log(
+      `report ${from}..${to}: ${s.invoices} invoices, ${s.payments} payments`,
+    );
+    return {
+      from,
+      to,
+      generatedAt: new Date().toISOString(),
+      summary: {
+        activeStudents: s.active_students,
+        invoices: s.invoices,
+        billed: s.billed,
+        paidOnBilled: s.paid_on_billed,
+        rate: rate(s.paid_on_billed, s.billed),
+        outstanding: s.outstanding,
+        overdueInvoices: s.overdue,
+        lateFees: s.late_fees,
+        payments: s.payments,
+        cashReceived: s.cash,
+      },
+      months: months.rows.map((m) => ({
+        month: m.month,
+        billed: m.billed,
+        paidOnBilled: m.paid_on_billed,
+        rate: rate(m.paid_on_billed, m.billed),
+        cashReceived: m.cash,
+      })),
+      batches: batches.rows.map((b) => ({
+        batch: b.batch,
+        activeStudents: b.active_students,
+        billed: b.billed,
+        paidOnBilled: b.paid_on_billed,
+        rate: rate(b.paid_on_billed, b.billed),
+        outstanding: b.outstanding,
+        overdueInvoices: b.overdue,
+      })),
+      methods: methods.rows,
+      statuses: statuses.rows,
+      feeTypes: feeTypes.rows.map((f) => ({
+        feeType: f.fee_type,
+        invoices: f.invoices,
+        billed: f.billed,
+        paid: f.paid,
+        outstanding: f.outstanding,
+      })),
+    };
+  }
+}
+
+/** "87.5" for paid/billed, or null when nothing was billed. Exact: works in paisa. */
+export function rate(paid: string, billed: string): string | null {
+  const b = toPaisa(billed);
+  if (b === 0n) return null;
+  const tenths = (toPaisa(paid) * 1000n + b / 2n) / b; // rounded to 0.1 %
+  return `${tenths / 10n}.${tenths % 10n}`;
+}
+
+function toPaisa(amount: string): bigint {
+  const [int, frac = ''] = amount.split('.');
+  return BigInt(int) * 100n + BigInt((frac + '00').slice(0, 2));
+}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { HandCoins, History, LayoutDashboard, ListChecks, LogOut, Trophy, Users, Wallet } from "lucide-react";
+import { FileText, HandCoins, History, LayoutDashboard, ListChecks, LogOut, Trophy, Users, Wallet } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
   SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar,
@@ -16,12 +16,13 @@ const ITEMS = {
   students: { href: "/students", label: "Students", icon: Users },
   staff: { href: "/staff", label: "Staff performance", icon: Trophy },
   jobs: { href: "/jobs", label: "Jobs", icon: ListChecks },
+  reports: { href: "/reports", label: "Reports", icon: FileText },
   audit: { href: "/audit", label: "Audit log", icon: History },
 };
 
 // Each role's menu, in order: the overview page comes first.
 const MENU: Record<Role, (typeof ITEMS)[keyof typeof ITEMS][]> = {
-  admin: [ITEMS.dashboard, ITEMS.students, ITEMS.staff, ITEMS.jobs, ITEMS.audit],
+  admin: [ITEMS.dashboard, ITEMS.students, ITEMS.staff, ITEMS.jobs, ITEMS.reports, ITEMS.audit],
   staff: [ITEMS.collect, ITEMS.students, ITEMS.jobs],
 };
 
