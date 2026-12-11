@@ -14,11 +14,10 @@ import { IMPORTS_QUEUE, SCHEDULED_QUEUE } from '../queue/queue.config';
 import { invoicesJob, lateFeesJob } from '../scheduler/scheduled-jobs';
 
 /**
- * Rule 7: PostgreSQL is the to-do list, Redis is only the delivery van.
- * On every worker start, re-add work that PostgreSQL says is unfinished:
- * - imports still 'queued' / 'processing' (Redis wiped, API crashed before adding, ...)
- * - this month's invoices and today's late fees (catch-up for a missed cron).
- * Re-adding is harmless: same jobIds, and every processor is idempotent.
+ * PostgreSQL is the to-do list; Redis just delivers. On every worker start we re-add
+ * whatever PostgreSQL says is unfinished: queued/processing imports, plus this month's
+ * invoices and today's late fees in case a cron was missed. Same jobIds and idempotent
+ * processors make that harmless.
  */
 @Injectable()
 export class ReconcileService implements OnApplicationBootstrap {

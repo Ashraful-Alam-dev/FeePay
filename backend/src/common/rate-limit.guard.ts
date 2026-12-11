@@ -19,9 +19,9 @@ const RATE_LIMIT = 'rateLimit';
 export const RateLimit = (o: RateLimitOptions) => SetMetadata(RATE_LIMIT, o);
 
 /**
- * Fixed-window counter per (route, client IP), kept in this process's memory (D-020).
- * Over the limit → 429 with Retry-After (seconds until the window resets).
- * With several API instances each one counts separately; production would use Redis.
+ * Fixed-window counter per route and client IP, kept in memory (D-020). Over the limit
+ * you get 429 with Retry-After. Each API instance counts on its own, so production
+ * would want Redis.
  */
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -56,8 +56,12 @@ export class RateLimitGuard implements CanActivate {
       .switchToHttp()
       .getResponse<Response>()
       .setHeader('Retry-After', String(retryAfter));
+    const wait =
+      retryAfter < 60
+        ? `${retryAfter} seconds`
+        : `${Math.ceil(retryAfter / 60)} minutes`;
     throw new HttpException(
-      `Too many attempts, try again in ${retryAfter} s`,
+      `Too many attempts. Please try again in ${wait}.`,
       HttpStatus.TOO_MANY_REQUESTS,
     );
   }

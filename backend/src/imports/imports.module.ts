@@ -24,7 +24,7 @@ import { ImportsService } from './imports.service';
 
 class CreateImportDto {
   @IsString()
-  @Matches(/^feeflow-imports\/[0-9a-f-]{36}(\.csv)?$/, {
+  @Matches(/^feepay-imports\/[0-9a-f-]{36}(\.csv)?$/, {
     message: 'fileId must come from /imports/sign',
   })
   fileId: string;
@@ -37,7 +37,7 @@ class ImportsController {
     @Inject(DB) private readonly db: Db,
   ) {}
 
-  /** Step 1: the browser asks for a signed upload ticket. */
+  // The browser asks for a signed upload ticket first.
   @Roles('admin')
   @UseGuards(RateLimitGuard)
   @RateLimit({ limit: 20, windowMs: 10 * 60 * 1000 })
@@ -47,7 +47,7 @@ class ImportsController {
     return this.imports.signUpload();
   }
 
-  /** Step 3: after uploading to Cloudinary, the browser starts the import. Returns 202 at once. */
+  // Called once the browser has uploaded to Cloudinary. Answers 202 right away.
   @Roles('admin')
   @UseGuards(RateLimitGuard)
   @RateLimit({ limit: 10, windowMs: 10 * 60 * 1000 })

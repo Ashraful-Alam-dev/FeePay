@@ -24,7 +24,6 @@ const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () =>
   timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
-// ---------- enums ----------
 export const userRole = pgEnum('user_role', ['admin', 'staff']);
 export const studentStatus = pgEnum('student_status', ['active', 'inactive']);
 export const invoiceStatus = pgEnum('invoice_status', [
@@ -68,7 +67,6 @@ export const jobRunStatus = pgEnum('job_run_status', [
   'failed',
 ]);
 
-// ---------- tables ----------
 export const users = pgTable(
   'users',
   {
@@ -132,7 +130,7 @@ export const students = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    // Only the indexes the /students list query uses (C2, EXPLAIN in learning.md).
+    // Only the indexes the /students list query needs (EXPLAIN output is in learning.md).
     // text_pattern_ops lets a btree index answer  lower(col) LIKE 'abc%'  in any collation.
     index('students_name_search_idx').on(
       sql`lower(${t.name}) text_pattern_ops`,
@@ -163,7 +161,7 @@ export const invoices = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    // The last guard against generating the same month twice (C3).
+    // Last line of defence against generating the same month twice.
     // Only tuition is one-per-month; a student can have many one-off fees in a month.
     uniqueIndex('invoices_student_period_tuition_unique')
       .on(t.studentId, t.period)
@@ -283,3 +281,23 @@ export const jobRuns = pgTable('job_runs', {
   error: text('error'),
   createdAt: createdAt(),
 });
+
+export const auditOutcome = pgEnum('audit_outcome', ['success', 'failed']);
+
+// One plain sentence per action, for the admin's audit page.
+// No foreign key on actor_id: the history should outlive the user row.
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: id(),
+    actorId: uuid('actor_id'), // null when the system did it (cron, worker)
+    actor: text('actor').notNull(), // "Admin", "Staff A" or "System"
+    action: text('action').notNull(), // e.g. payment.recorded
+    outcome: auditOutcome('outcome').notNull(),
+    message: text('message').notNull(),
+    targetId: text('target_id'),
+    ip: text('ip'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('audit_log_created_idx').on(t.createdAt)],
+);

@@ -1,9 +1,8 @@
 /**
- * "Today" for the institute is the date in Asia/Dhaka (UTC+6), computed in code.
- *
- * Never use new Date().toISOString().slice(0, 10): that is the UTC date, so between
- * 00:00 and 06:00 in Dhaka it returns YESTERDAY. Never use CURRENT_DATE in SQL either:
- * it depends on the database session's time zone (Neon's is GMT).
+ * "Today" means the date in Asia/Dhaka (UTC+6), worked out in code.
+ * Don't use new Date().toISOString().slice(0, 10): that's the UTC date, which is still
+ * yesterday between 00:00 and 06:00 in Dhaka. Don't use CURRENT_DATE in SQL either;
+ * it follows the DB session's time zone (GMT on Neon).
  */
 const dhakaDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Dhaka',

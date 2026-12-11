@@ -3,22 +3,21 @@
 import { cookies } from "next/headers";
 import { updateTag } from "next/cache";
 import { api, API_URL } from "@/lib/api";
+import { bdt } from "@/lib/format";
 import { friendly, MSG } from "@/lib/messages";
 
 export type PaymentState =
   | { ok: true; message: string }
   | { ok: false; message: string; retryable: boolean };
 
-/**
- * Records a payment through the API with the form's Idempotency-Key.
- * After the API has COMMITTED, expire this student's page and the dashboard,
- * so the re-rendered page shows the new balance (read-your-own-writes).
- */
+// Records a payment with the form's Idempotency-Key. Once the API has committed we
+// expire this student's page and the dashboard, so the new balance shows up.
 export async function recordPayment(input: {
   studentId: string;
   invoiceId: string;
   amount: string;
   method: string;
+  trxId?: string;
   idempotencyKey: string;
 }): Promise<PaymentState> {
   const token = (await cookies()).get("access_token")?.value;
@@ -29,10 +28,15 @@ export async function recordPayment(input: {
     result = await api<{ invoice: { remaining: string; status: string } }>("/payments", token, {
       method: "POST",
       headers: { "idempotency-key": input.idempotencyKey },
-      body: JSON.stringify({ invoiceId: input.invoiceId, amount: input.amount, method: input.method }),
+      body: JSON.stringify({
+        invoiceId: input.invoiceId,
+        amount: input.amount,
+        method: input.method,
+        ...(input.trxId ? { trxId: input.trxId } : {}),
+      }),
     });
   } catch {
-    // Network error or 5xx: we do not know if it was saved. Retrying with the SAME key is safe.
+    // Network error or 5xx: we do not know if it was saved. Retrying with the same key is safe.
     return { ok: false, message: "Could not reach the server. Retry: it will not be charged twice.", retryable: true };
   }
 
@@ -46,26 +50,26 @@ export async function recordPayment(input: {
 
   updateTag(`student:${input.studentId}`);
   updateTag("dashboard");
-  return { ok: true, message: `Saved. Remaining on this invoice: ${result.data.invoice.remaining} BDT (${result.data.invoice.status}).` };
+  return { ok: true, message: left(result.data.invoice.remaining, "Payment saved.") };
 }
 
-/**
- * Pay from a screenshot. The API reads TrxID + amount with OCR and records the
- * payment immediately; the TrxID can be used only once.
- */
-export async function payFromProof(_prev: PaymentState | null, form: FormData): Promise<PaymentState> {
+export type ProofState =
+  | { ok: true; amount: string | null; method: "bkash" | "nagad" | "bank"; trxId: string | null }
+  | { ok: false; message: string };
+
+// Reads a bKash / Nagad / bank screenshot with the API's OCR. It only returns what it
+// found so the form can fill itself in; nothing is paid until staff press "Record payment".
+export async function readProof(form: FormData): Promise<ProofState> {
   const token = (await cookies()).get("access_token")?.value;
-  if (!token) return { ok: false, message: MSG.session, retryable: false };
-  const studentId = String(form.get("studentId"));
-  const body = new FormData();
-  body.set("invoiceId", String(form.get("invoiceId")));
+  if (!token) return { ok: false, message: MSG.session };
   const file = form.get("proof");
-  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose a screenshot first.", retryable: false };
+  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose a screenshot first." };
+  const body = new FormData();
   body.set("proof", file);
 
   let res: Response;
   try {
-    res = await fetch(`${API_URL}/api/payments/from-proof`, {
+    res = await fetch(`${API_URL}/api/payments/read-proof`, {
       method: "POST",
       headers: { cookie: `access_token=${token}` },
       body,
@@ -73,19 +77,27 @@ export async function payFromProof(_prev: PaymentState | null, form: FormData): 
       signal: AbortSignal.timeout(60_000), // OCR can take a few seconds
     });
   } catch {
-    return { ok: false, message: "Could not reach the server. Try again: the same transaction can't pay twice.", retryable: true };
+    return { ok: false, message: "Could not reach the server. Try again." };
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    return { ok: false, message: friendly(res.status, data?.message), retryable: res.status >= 500 };
+  if (!res.ok) return { ok: false, message: friendly(res.status, data?.message) };
+  return { ok: true, amount: data.amount, method: data.method, trxId: data.trxId };
+}
+
+/** Turns a student on or off (admin only). Inactive students get no new monthly invoices. */
+export async function setStudentStatus(studentId: string, status: "active" | "inactive"): Promise<PaymentState> {
+  const token = (await cookies()).get("access_token")?.value;
+  if (!token) return { ok: false, message: MSG.session, retryable: false };
+  let result;
+  try {
+    result = await api(`/students/${studentId}/${status === "active" ? "activate" : "deactivate"}`, token, { method: "POST" });
+  } catch {
+    return { ok: false, message: "Could not reach the server. Try again.", retryable: true };
   }
+  if (!result.ok) return { ok: false, message: result.message, retryable: false };
   updateTag(`student:${studentId}`);
   updateTag("dashboard");
-  const x = data.extracted;
-  return {
-    ok: true,
-    message: `Approved: ${x.amount} BDT via ${x.method}, TrxID ${x.trxId}. Remaining: ${data.invoice.remaining} BDT (${data.invoice.status}).`,
-  };
+  return { ok: true, message: status === "active" ? "Student is active again." : "Student is now inactive." };
 }
 
 /** Adds one invoice (tuition or a one-off fee) through the API, then refreshes the page caches. */
@@ -108,4 +120,8 @@ export async function addInvoice(input: {
   updateTag(`student:${input.studentId}`);
   updateTag("dashboard");
   return { ok: true, message: "Invoice added." };
+}
+
+function left(remaining: string, saved: string): string {
+  return /^0+(\.0+)?$/.test(remaining) ? `${saved} The invoice is now fully paid.` : `${saved} ${bdt(remaining)} is still due on this invoice.`;
 }

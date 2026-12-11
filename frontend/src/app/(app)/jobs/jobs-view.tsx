@@ -1,6 +1,6 @@
 "use client";
 
-import { friendly } from "@/lib/messages";
+import { friendly, readable } from "@/lib/messages";
 import { useEffect, useState } from "react";
 import { SortableTable, type ST_ColumnDef } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
@@ -24,13 +24,16 @@ const runColumns: ST_ColumnDef<JobRun>[] = [
     ),
   },
   { accessorKey: "rowsAffected", header: "Rows" },
-  { accessorKey: "error", header: "Error" },
+  {
+    accessorKey: "error",
+    header: "Problem",
+    Cell: ({ row }) =>
+      row.original.error ? readable(row.original.error, "This run failed. It is retried automatically up to 3 times.") : "",
+  },
 ];
 
-/**
- * Progress lives in PostgreSQL (job rule 6); this page just asks the API every 2 s.
- * Polling, not websockets: simple, and good enough for a job that takes seconds.
- */
+// Progress lives in PostgreSQL, so this page just asks the API every 2 s. Polling
+// instead of websockets keeps it simple, and jobs only take seconds.
 export function JobsView() {
   const [imports, setImports] = useState<ImportJob[] | null>(null);
   const [runs, setRuns] = useState<JobRun[] | null>(null);
@@ -105,7 +108,7 @@ function ImportRow({ job }: { job: ImportJob }) {
         </span>
       </div>
       <Progress className="mt-2" value={percent ?? (job.status === "processing" ? 50 : 0)} />
-      {job.error && <p className="mt-2 text-sm text-destructive">{job.error}</p>}
+      {job.error && <p className="mt-2 text-sm text-destructive">{readable(job.error, "The import could not be finished. Please upload the file again.")}</p>}
       {job.errors.length > 0 && (
         <details className="mt-2 text-sm">
           <summary className="cursor-pointer">Rejected rows ({job.errors.length}{job.failedRows > job.errors.length ? ` of ${job.failedRows}` : ""})</summary>

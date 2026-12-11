@@ -1,19 +1,45 @@
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
-import { AppSidebar } from "./app-sidebar";
+import { Suspense } from "react";
+import { personName } from "@/lib/format";
+import { currentUser } from "@/lib/session";
+import { AppSidebar, NavSkeleton, RoleNav, UserBadge } from "./app-sidebar";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset className="bg-neutral-100">
+      <AppSidebar
+        nav={
+          <Suspense fallback={<NavSkeleton />}>
+            <Nav />
+          </Suspense>
+        }
+        user={
+          <Suspense fallback={null}>
+            <User />
+          </Suspense>
+        }
+      />
+      <SidebarInset className="min-w-0 bg-neutral-100">
         <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b bg-background px-4">
           <SidebarTrigger />
           <Separator orientation="vertical" className="h-5" />
-          <span className="text-sm text-muted-foreground">FeeFlow Lite</span>
+          <span className="text-sm text-muted-foreground">FeePay</span>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-3 sm:p-4 md:p-6">{children}</main>
       </SidebarInset>
     </SidebarProvider>
   );
+}
+
+// The menu depends on the role in the access token (the API enforces it anyway).
+async function Nav() {
+  const user = await currentUser();
+  return <RoleNav role={user?.role ?? "staff"} />;
+}
+
+async function User() {
+  const user = await currentUser();
+  if (!user) return null;
+  return <UserBadge name={personName(user.email)} detail={user.role === "admin" ? "Admin · all batches" : `Staff · batch ${user.batch}`} />;
 }

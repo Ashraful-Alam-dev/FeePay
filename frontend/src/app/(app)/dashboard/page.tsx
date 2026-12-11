@@ -1,9 +1,11 @@
 import { Suspense } from "react";
+import { AdminOnlyNotice } from "@/components/admin-only";
 import { SectionBoundary } from "@/components/section-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatsCards } from "@/components/stats-cards";
 import { requireToken, unwrap } from "@/lib/api";
 import { getCharts } from "@/lib/data";
+import { currentRole } from "@/lib/session";
 import { DashboardCharts } from "./charts";
 
 export default function DashboardPage() {
@@ -13,6 +15,18 @@ export default function DashboardPage() {
         <h1 className="text-2xl font-semibold">Dashboard</h1>
         <p className="text-sm text-muted-foreground">Fees invoiced, collected and still owed.</p>
       </div>
+      <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+        <AdminDashboard />
+      </Suspense>
+    </div>
+  );
+}
+
+// Admin only; the API also answers 403 to staff.
+async function AdminDashboard() {
+  if ((await currentRole()) !== "admin") return <AdminOnlyNotice what="the dashboard" />;
+  return (
+    <>
       <SectionBoundary title="Summary">
         <Suspense fallback={<Skeleton className="h-24 w-full" />}>
           <StatsCards here="/dashboard" />
@@ -23,7 +37,7 @@ export default function DashboardPage() {
           <ChartsSection />
         </Suspense>
       </SectionBoundary>
-    </div>
+    </>
   );
 }
 

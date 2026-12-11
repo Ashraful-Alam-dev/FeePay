@@ -108,7 +108,7 @@ describe('Auth: login, cookies, refresh rotation (C2)', () => {
       .expect(200);
     const current = cookieValue(r1, 'refresh_token')!;
 
-    // The thief replays the old one → rejected, and the family is revoked...
+    // The thief replays the old one: rejected, and the whole family is revoked...
     await http()
       .post('/api/auth/refresh')
       .set('Cookie', `refresh_token=${stolen}`)

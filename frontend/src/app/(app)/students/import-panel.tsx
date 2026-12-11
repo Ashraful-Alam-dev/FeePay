@@ -9,11 +9,8 @@ import { Input } from "@/components/ui/input";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
-/**
- * 1. Ask the API for a signed upload ticket (random private public_id).
- * 2. Upload the file straight to Cloudinary; it never passes through our API.
- * 3. Tell the API the public_id; it checks size + header, saves the import, adds the job → 202.
- */
+// The file goes straight to Cloudinary with a signed ticket from our API, never through
+// the API itself. Then we hand the API the public_id and it checks and queues the import.
 export function ImportPanel() {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);

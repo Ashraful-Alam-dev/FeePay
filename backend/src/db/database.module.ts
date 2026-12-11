@@ -13,7 +13,6 @@ import { createDb, Db } from './client';
 export const DB = Symbol('DB');
 const CONNECTION = Symbol('CONNECTION');
 
-/** Closes the pool when the app shuts down, so no connection is left open. */
 @Injectable()
 class PoolCloser implements OnApplicationShutdown {
   constructor(

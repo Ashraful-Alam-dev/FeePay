@@ -9,9 +9,10 @@ import { renewUrl, requireToken } from "@/lib/api";
 import { getStudentDetail } from "@/lib/data";
 import { bdt } from "@/lib/format";
 import { redirect } from "next/navigation";
+import { currentRole } from "@/lib/session";
 import { InvoicesTable, LedgerTable } from "./tables";
 import { PaymentForm } from "./payment-form";
-import { ProofForm } from "./proof-form";
+import { StatusToggle } from "./status-toggle";
 import { AddInvoiceDialog } from "./add-invoice-dialog";
 
 export default function StudentPage({ params }: PageProps<"/students/[id]">) {
@@ -34,7 +35,7 @@ async function StudentDetail({ params }: { params: PageProps<"/students/[id]">["
   const token = await requireToken(here);
 
   // Cached with tag student:<id>; the payment action refreshes it.
-  const result = await getStudentDetail(token, id);
+  const [result, role] = await Promise.all([getStudentDetail(token, id), currentRole()]);
   if (!result.ok) {
     if (result.status === 401) redirect(renewUrl(here));
     if (result.status === 404) notFound(); // also another batch's student: we don't say it exists
@@ -54,32 +55,36 @@ async function StudentDetail({ params }: { params: PageProps<"/students/[id]">["
         <h1 className="text-2xl font-semibold">{student.name}</h1>
         <span className="text-muted-foreground">{student.studentCode} · batch {student.batch}</span>
         <Badge variant={student.status === "active" ? "secondary" : "outline"}>{student.status}</Badge>
+        {role === "admin" && <StatusToggle studentId={student.id} name={student.name} status={student.status} />}
       </div>
+      {student.status === "inactive" && (
+        <p className="text-sm text-muted-foreground">Inactive: no new monthly invoices. Open invoices can still be paid.</p>
+      )}
       <p className="text-sm text-muted-foreground">
         {student.feePlan} ({bdt(student.feeAmount)} / month) · guardian {student.guardianPhone}
       </p>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
         {[
           ["Still owed", bdt(owed), "text-amber-700"],
           ["Paid so far", bdt(paid), "text-emerald-700"],
           ["Open invoices", String(payable.length), ""],
         ].map(([label, value, tone]) => (
           <Card key={label} className="py-4">
-            <CardContent className="px-4">
+            <CardContent className="px-3 sm:px-4">
               <p className="text-xs text-muted-foreground">{label}</p>
-              <p className={`text-xl font-semibold tabular-nums ${tone}`}>{value}</p>
+              <p className={`text-sm font-semibold tabular-nums sm:text-xl ${tone}`}>{value}</p>
             </CardContent>
           </Card>
         ))}
       </div>
 
-      <div className="grid items-start gap-6 lg:grid-cols-3">
-        <div className="flex flex-col gap-6 lg:col-span-2">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
+        <div className="flex min-w-0 flex-col gap-6 lg:col-span-2">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
               <CardTitle className="text-base">Invoices</CardTitle>
-              <AddInvoiceDialog studentId={student.id} tuitionAmount={student.feeAmount} />
+              {role === "staff" && <AddInvoiceDialog studentId={student.id} tuitionAmount={student.feeAmount} />}
             </CardHeader>
             <CardContent><InvoicesTable data={invoices} /></CardContent>
           </Card>
@@ -88,17 +93,18 @@ async function StudentDetail({ params }: { params: PageProps<"/students/[id]">["
             <CardContent><LedgerTable data={ledger} /></CardContent>
           </Card>
         </div>
-        <div className="flex flex-col gap-6">
+        {/* Staff come here to collect: on phones the payment form goes first. */}
+        <div className={`flex min-w-0 flex-col gap-6 ${role === "staff" ? "order-first lg:order-none" : ""}`}>
           <Card>
             <CardHeader><CardTitle className="text-base">Record a payment</CardTitle></CardHeader>
             <CardContent>
-              <PaymentForm studentId={student.id} invoices={payable} />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle className="text-base">Pay with screenshot</CardTitle></CardHeader>
-            <CardContent>
-              <ProofForm studentId={student.id} invoices={payable} />
+              {role === "staff" ? (
+                <PaymentForm studentId={student.id} invoices={payable} />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Payments are recorded by the batch {student.batch} staff. You can follow them in the ledger and the audit log.
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>

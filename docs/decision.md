@@ -1,4 +1,4 @@
-# FeeFlow Lite: decisions
+# FeePay: decisions
 
 Each entry: Context · Options · Decision · Scaling · Revisit when.
 Status is **Accepted** (you approved) or **Proposed** (waiting for your yes).
@@ -183,12 +183,48 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes).
 **Revisit when:** we run more than one worker in production; Job Schedulers is the first choice.
 
 ## D-023: Cloudinary keeps the `.csv` extension on raw uploads (2026-12-11) · Accepted (bug fix)
-**Context:** found in the browser test: for raw files Cloudinary appends the uploaded file's extension to the signed `public_id` (`feeflow-imports/<uuid>.csv`), so `POST /api/imports` rejected it.
+**Context:** found in the browser test: for raw files Cloudinary appends the uploaded file's extension to the signed `public_id` (`feepay-imports/<uuid>.csv`), so `POST /api/imports` rejected it.
 **Decision:** the browser always uploads the file as `upload.csv`, and the API accepts the signed id with an optional `.csv` suffix (still only our folder and a UUID). The import tests now use `.csv` ids.
 
 ## D-024: Payments from a screenshot are approved automatically
 
-- **Status:** Accepted (owner's choice)
+- **Status:** Superseded by D-026 (2026-12-11)
 - **Decision:** Staff upload a bKash, Nagad or bank screenshot. Local OCR (tesseract.js, no outside API key) reads the TrxID, amount and method, and the payment is recorded at once, with no manual approval.
 - **Guards:** `payments.trx_id` is UNIQUE, so one transaction pays only once, whoever uploads it. The amount still cannot exceed the invoice balance, and the usual row lock and ledger apply.
 - **Known risk:** A fake or edited screenshot is accepted. Only checking the TrxID against the bKash/Nagad merchant API would close that.
+
+## D-025: Admin audit log, written as plain sentences (2026-12-11) · Accepted (owner's request)
+**Context:** the admin wants one place that shows who did what, including what failed, readable without knowing the code.
+**Decision:** a new `audit_log` table holds one plain sentence per action, e.g. "New invoice "Mid-term exam" of 500.00 BDT created for A-1 (Rafi Ahmed) by staff.a". The admin reads it on `/audit` (`GET /api/audit`, admin only, search and a done/failed filter).
+- **What is logged as done:** sign in/out, students added/edited/deactivated, invoices (one-off and monthly), payments, imports started/finished/failed, and background jobs that changed something (invoices, late fees, reminders).
+- **What is logged as failed:** every failed API request, from the global `ErrorFilter`, written as "<who> tried to <action>, but it failed: <reason>". The reason is the same plain message the user saw. Failed sign-ins are logged with the email that was typed. Reused refresh tokens are logged too.
+- **Not logged:** 401 on normal pages (an expired session is routine; the web app renews it) and repeat job runs that changed nothing.
+- **Consistency:** the payment's audit row is written inside the payment transaction, so they commit together. Every other audit row is written after the action succeeds and is best effort: if that insert fails, it is logged on the server and the user's action still stands.
+- **No foreign key** on `actor_id`, and the actor's short name is copied into the row, so the history survives a deleted user.
+- **Trade-off:** search is `ILIKE '%text%'` without an index. That is fine for this size; a large log would need a trigram index or a time range filter.
+
+## D-026: A screenshot only fills in the payment form; staff submit it (2026-12-11) · Accepted (owner's request, replaces D-024)
+**Decision:** `POST /api/payments/read-proof` runs the OCR and returns `{ amount, method, trxId }`. It records nothing. The payment form fills itself in, and staff check the values and press "Record payment", which goes through the normal `POST /api/payments` with its Idempotency-Key. `trxId` is now an optional field there (ignored for cash).
+- **Guards kept:** `payments.trx_id` stays UNIQUE (a used TrxID gets 409, already at read time), and the balance check, row lock and ledger are unchanged.
+- **Why:** a person now looks at every screenshot payment before it counts, which closes most of D-024's "fake screenshot" risk.
+
+## D-027: Dashboard and staff performance are admin only (2026-12-11) · Accepted (owner's request)
+**Decision:** `GET /api/dashboard*` is `@Roles('admin')`; staff land on `/students` and no longer see the Dashboard menu item. A new admin page `/staff` (`GET /api/staff/performance`) rates each staff user on two numbers:
+- **Collection rate:** paid ÷ billed for this Dhaka month's invoices in their batch. Good ≥ 80%, average 50–79%, below that "needs follow-up".
+- **What they recorded:** count and sum of payments with `recorded_by` = that user, this month and all time. Plus their batch's outstanding amount and overdue invoices.
+- **Trade-off:** staff sharing a batch share the batch numbers; only "what they recorded" is personal. Computed fresh on each request (one query, a handful of staff rows), not cached.
+- **Students:** admins can switch a student between active and inactive (`POST /api/students/:id/activate` / `deactivate`, both audited). Inactive students keep their history and open invoices but get no new monthly tuition.
+
+## D-028: Only staff record payments (2026-12-11) · Accepted (owner's request)
+**Decision:** `POST /api/payments` and `POST /api/payments/read-proof` are `@Roles('staff')`. An admin gets 403 and the student page shows a note instead of the payment form. Staff take the money; the admin oversees it through the ledger, the dashboard, staff performance and the audit log. This also keeps "payments recorded" on the staff performance page a fair count of each staff member's work.
+
+## D-029: Staff own the daily work; admin oversees (2026-12-11) · Accepted (owner's request)
+- **Invoices:** `POST /api/invoices` (one-off fees) is `@Roles('staff')`, like payments (D-028). The admin keeps the monthly tuition run, student status, the dashboard, staff performance and the audit log.
+- **Names:** people show as "Staff A" / "Admin" (`personName()`: the email's local part, split on `.`/`_`/`-`, capitalised), in audit sentences and on every page. Stored emails are unchanged.
+- **Staff home `/collect` ("My collections"):** collected today and this month (their own payments), their batch's collection rate with their rank among staff, and a "Who still owes" list (overdue first) with Call, Remind and Collect buttons. `GET /api/staff/me`.
+- **Manual reminder:** `POST /api/staff/reminders/:studentId` sends the guardian one (fake) SMS for everything overdue. It writes `reminders_log` rows, the same UNIQUE (invoice, day) table as the nightly job, so a guardian gets at most one reminder per invoice per day from either path. Audited.
+- **UI feedback:** in-app toasts (sonner) and dialogs; no browser `alert`/`confirm`.
+
+## D-030: OCR reads phone screenshots after upscaling (2026-12-11)
+**Problem:** a real bKash screenshot (376 px wide) read nothing: Tesseract misread small text ("CLQ2HMI3MU" → "CLQ2HMIBMU", "৳310.00" → "31000"), and the parser expected each value right after its label, but bKash puts labels and values in two columns.
+**Decision:** `sharp` scales the image to ~1200 px wide, grayscale, normalized, lightly sharpened, before OCR. The parser reads two-column layouts (value on the row under its label), needs a TrxID to have both letters and digits (so a phone number never matches), and for "Total ৳310.00 / ৳300.00 + ৳10.00" takes **300.00**, the amount sent (the 10.00 is the bKash charge, which the institute doesn't receive). If ৳ was read as a digit ("5300.00"), the total decides which reading adds up. Staff still check every value before submitting (D-026).

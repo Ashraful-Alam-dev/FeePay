@@ -39,3 +39,8 @@ export async function messageOf(res: Response): Promise<unknown> {
   const body = await res.json().catch(() => null);
   return body && typeof body === "object" ? (body as { message?: unknown }).message : undefined;
 }
+
+/** Stored error text (job runs, imports) can be raw library output; show it only if it reads like a sentence. */
+export function readable(message: string | null | undefined, fallback: string): string {
+  return isPlain(message) ? message : fallback;
+}

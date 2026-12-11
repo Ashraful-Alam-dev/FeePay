@@ -11,10 +11,8 @@ import type { Request } from 'express';
 import { ACCESS_COOKIE, AuthUser, IS_PUBLIC, ROLES } from './auth.types';
 
 /**
- * Runs on every route (registered as APP_GUARD).
- * 1. @Public() routes pass.
- * 2. Otherwise the access_token cookie must hold a valid, unexpired JWT.
- * 3. @Roles(...) routes also check the role.
+ * Global guard (APP_GUARD): @Public() routes pass, everything else needs a valid
+ * access_token cookie, and @Roles(...) routes also check the role.
  */
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -56,7 +54,11 @@ export class AuthGuard implements CanActivate {
       targets,
     );
     if (roles && !roles.includes(req.user.role)) {
-      throw new ForbiddenException('Not allowed for your role');
+      throw new ForbiddenException(
+        roles.length === 1 && roles[0] === 'admin'
+          ? 'Only an admin can do this.'
+          : "Your role can't do this.",
+      );
     }
     return true;
   }

@@ -46,3 +46,24 @@ export interface Charts {
   statuses: { status: InvoiceStatus; count: number }[];
   feeTypes: { feeType: FeeType; outstanding: string; count: number }[];
 }
+export interface AuditRow {
+  id: string; createdAt: string; actor: string; action: string; outcome: "success" | "failed"; message: string;
+}
+export interface AuditPage { items: AuditRow[]; total: number; page: number; pageSize: number }
+export interface StaffPerformance {
+  id: string; email: string; batch: string; activeStudents: number;
+  paymentsThisMonth: number; collectedThisMonth: string; collectedAllTime: string;
+  billedThisMonth: string; paidThisMonth: string; collectionRate: number | null;
+  outstanding: string; overdueInvoices: number;
+}
+export interface StaffReport { month: string; staff: StaffPerformance[] }
+export interface DueStudent {
+  id: string; studentCode: string; name: string; guardianPhone: string; owed: string;
+  openInvoices: number; overdueInvoices: number; oldestDueDate: string; remindedToday: boolean;
+}
+export interface MyDay {
+  name: string; batch: string; today: string; month: string;
+  collectedToday: { count: number; amount: string }; collectedThisMonth: { count: number; amount: string };
+  batchRate: number | null; billedThisMonth: string; paidThisMonth: string; outstanding: string;
+  rank: number | null; staffCount: number; due: DueStudent[];
+}

@@ -58,7 +58,7 @@ export async function resetDb(db: Db): Promise<void> {
   }
   await db.execute(sql`
     TRUNCATE users, refresh_tokens, fee_plans, students, invoices, payments,
-             ledger_entries, idempotency_keys, import_jobs, reminders_log, job_runs
+             ledger_entries, idempotency_keys, import_jobs, reminders_log, job_runs, audit_log
     RESTART IDENTITY CASCADE
   `);
 }
@@ -169,7 +169,7 @@ class MemoryFiles extends FileStore {
   signUpload(): UploadTicket {
     return {
       uploadUrl: 'memory://upload',
-      fields: { public_id: 'feeflow-imports/x' },
+      fields: { public_id: 'feepay-imports/x' },
     };
   }
   async size(fileId: string) {

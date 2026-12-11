@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { Job, Worker } from 'bullmq';
 
-/** Rule 10: every job start / finish / failure is logged with queue, jobId, attempt, duration. */
+// Logs every job start, finish and failure with queue, jobId, attempt and duration.
 export function logJobEvents(worker: Worker, queue: string): void {
   const logger = new Logger(`Job:${queue}`);
   const ms = (job: Job) =>

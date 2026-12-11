@@ -1,4 +1,4 @@
-# FeeFlow Lite: learning notes
+# FeePay: learning notes
 
 One section per problem we solve, written in my own words where possible. Each section is 10–20 lines.
 

@@ -16,6 +16,12 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
+import {
+  actorName,
+  AuditService,
+  bdt,
+  monthName,
+} from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
 import { batchScope, CurrentUser, Roles } from '../auth/auth.types';
 import { DashboardService } from '../dashboard/dashboard.service';
@@ -43,22 +49,44 @@ class CreateInvoiceDto {
   dueDate: string;
 }
 
+const FEE_LABELS = {
+  tuition: 'Tuition',
+  admission: 'Admission fee',
+  exam: 'Exam fee',
+  transport: 'Transport fee',
+  other: 'Other fee',
+} as const;
+
 @Controller()
 export class InvoicesController {
   constructor(
     private readonly invoices: InvoicesService,
     private readonly students: StudentsService,
     private readonly dashboard: DashboardService,
+    private readonly audit: AuditService,
   ) {}
 
   @Roles('admin')
   @Post('invoices/generate')
-  async generate(@Query('period') period: string) {
+  async generate(
+    @CurrentUser() user: AuthUser,
+    @Query('period') period: string,
+  ) {
     const result = await this.invoices.generateForPeriod(period);
     await this.dashboard.invalidateAll();
+    await this.audit.record({
+      actor: user,
+      action: 'invoices.generated',
+      message:
+        result.created > 0
+          ? `${result.created} tuition invoices for ${monthName(period)} created by ${actorName(user)}`
+          : `${actorName(user)} ran tuition invoices for ${monthName(period)}; every student already had one`,
+    });
     return result;
   }
 
+  // Staff bill their own batch; the admin oversees (D-029).
+  @Roles('staff')
   @Post('invoices')
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateInvoiceDto) {
     if (Number(dto.amount) <= 0)
@@ -66,6 +94,13 @@ export class InvoicesController {
     const student = await this.students.get(batchScope(user), dto.studentId); // 404 outside the batch
     const inv = await this.invoices.createOne(dto);
     await this.dashboard.invalidate(student.batch);
+    const what = dto.title?.trim() || FEE_LABELS[dto.feeType];
+    await this.audit.record({
+      actor: user,
+      action: 'invoice.created',
+      targetId: inv.id,
+      message: `New invoice "${what}" of ${bdt(inv.amountDue)} created for ${student.studentCode} (${student.name}) by ${actorName(user)}`,
+    });
     return inv;
   }
 

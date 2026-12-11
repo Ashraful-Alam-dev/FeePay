@@ -1,21 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense } from "react";
+import type { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { LayoutDashboard, ListChecks, LogOut, Users, Wallet } from "lucide-react";
+import { HandCoins, History, LayoutDashboard, ListChecks, LogOut, Trophy, Users, Wallet } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
-  SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem,
+  SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar,
 } from "@/components/ui/sidebar";
+import type { Role } from "@/lib/types";
 
-const NAV = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/students", label: "Students", icon: Users },
-  { href: "/jobs", label: "Jobs", icon: ListChecks },
-];
+const ITEMS = {
+  dashboard: { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  collect: { href: "/collect", label: "My collections", icon: HandCoins },
+  students: { href: "/students", label: "Students", icon: Users },
+  staff: { href: "/staff", label: "Staff performance", icon: Trophy },
+  jobs: { href: "/jobs", label: "Jobs", icon: ListChecks },
+  audit: { href: "/audit", label: "Audit log", icon: History },
+};
 
-export function AppSidebar() {
+// Each role's menu, in order: the overview page comes first.
+const MENU: Record<Role, (typeof ITEMS)[keyof typeof ITEMS][]> = {
+  admin: [ITEMS.dashboard, ITEMS.students, ITEMS.staff, ITEMS.jobs, ITEMS.audit],
+  staff: [ITEMS.collect, ITEMS.students, ITEMS.jobs],
+};
+
+/** `nav` and `user` are streamed in by the layout once it knows who is signed in. */
+export function AppSidebar({ nav, user }: { nav: ReactNode; user: ReactNode }) {
   const router = useRouter();
   return (
     <Sidebar collapsible="icon">
@@ -25,7 +36,7 @@ export function AppSidebar() {
             <Wallet className="size-4" />
           </div>
           <div className="grid leading-tight group-data-[collapsible=icon]:hidden">
-            <span className="font-semibold">FeeFlow Lite</span>
+            <span className="font-semibold">FeePay</span>
             <span className="text-xs text-muted-foreground">Fee management</span>
           </div>
         </div>
@@ -33,15 +44,11 @@ export function AppSidebar() {
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupLabel>Menu</SidebarGroupLabel>
-          <SidebarGroupContent>
-            {/* The active item needs the URL, which is only known per request: stream it in. */}
-            <Suspense fallback={<NavItems pathname="" />}>
-              <ActiveNav />
-            </Suspense>
-          </SidebarGroupContent>
+          <SidebarGroupContent>{nav}</SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
+        {user}
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
@@ -61,21 +68,51 @@ export function AppSidebar() {
   );
 }
 
-function ActiveNav() {
-  return <NavItems pathname={usePathname()} />;
-}
-
-function NavItems({ pathname }: { pathname: string }) {
+export function NavSkeleton() {
   return (
     <SidebarMenu>
-      {NAV.map(({ href, label, icon: Icon }) => (
+      {[0, 1, 2].map((i) => (
+        // Fixed widths: a random width (shadcn's skeleton) can't be prerendered.
+        <SidebarMenuItem key={i} className="flex h-8 items-center gap-2 px-2">
+          <span className="size-4 rounded-md bg-sidebar-accent" />
+          <span className="h-4 rounded-md bg-sidebar-accent group-data-[collapsible=icon]:hidden" style={{ width: `${60 - i * 10}%` }} />
+        </SidebarMenuItem>
+      ))}
+    </SidebarMenu>
+  );
+}
+
+export function RoleNav({ role }: { role: Role }) {
+  const pathname = usePathname();
+  const { setOpenMobile } = useSidebar();
+  return (
+    <SidebarMenu>
+      {MENU[role].map(({ href, label, icon: Icon }) => (
         <SidebarMenuItem key={href}>
-          <SidebarMenuButton isActive={pathname.startsWith(href)} tooltip={label} render={<Link href={href} />}>
+          <SidebarMenuButton
+            isActive={pathname.startsWith(href)}
+            tooltip={label}
+            render={<Link href={href} onClick={() => setOpenMobile(false)} />}
+          >
             <Icon />
             <span>{label}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       ))}
     </SidebarMenu>
+  );
+}
+
+export function UserBadge({ name, detail }: { name: string; detail: string }) {
+  return (
+    <div className="flex items-center gap-2 rounded-md px-1 py-1.5">
+      <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-sm font-semibold text-emerald-700">
+        {name.split(" ").map((w) => w[0]).join("").slice(0, 2)}
+      </div>
+      <div className="grid min-w-0 leading-tight group-data-[collapsible=icon]:hidden">
+        <span className="truncate text-sm font-medium">{name}</span>
+        <span className="truncate text-xs text-muted-foreground">{detail}</span>
+      </div>
+    </div>
   );
 }

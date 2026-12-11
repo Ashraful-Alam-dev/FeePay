@@ -4,9 +4,8 @@ import { keepAliveOnStrayErrors } from './common/error.filter';
 import { WorkerModule } from './worker.module';
 
 /**
- * The worker: no HTTP server, only BullMQ workers and cron.
- * enableShutdownHooks: on SIGTERM/Ctrl+C, Nest closes the BullMQ workers, which stop
- * taking new jobs and wait for the active one to finish (rule 9), then the DB pool closes.
+ * The worker: no HTTP, only BullMQ workers and cron. On SIGTERM/Ctrl+C the shutdown hooks
+ * close the workers, which finish the active job first, and then the DB pool closes.
  */
 keepAliveOnStrayErrors('Worker');
 

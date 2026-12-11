@@ -8,11 +8,8 @@ import {
   type ST_TableOptions,
 } from "@/components/ui/shadcn-table";
 
-/**
- * shadcn-table with only the basics on (spec: "basic use only").
- * Everything else (filters, pinning, resizing, drag, density, full screen,
- * view settings, selection, editing) is switched off here, once.
- */
+// shadcn-table with only the basics on. Filters, pinning, resizing, selection, editing
+// and the rest are switched off here, once.
 const BASIC = {
   enableColumnActions: false,
   enableColumnFilters: false,

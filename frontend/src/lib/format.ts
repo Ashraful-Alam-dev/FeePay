@@ -16,3 +16,13 @@ export function monthLabel(period: string): string {
 export function dateTime(iso: string): string {
   return new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Dhaka", dateStyle: "medium", timeStyle: "short" });
 }
+
+/** "staff.a@feepay.com" → "Staff A", "admin@feepay.com" → "Admin" (same rule as the API). */
+export function personName(email: string): string {
+  return email
+    .split("@")[0]
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(" ");
+}

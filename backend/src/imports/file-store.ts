@@ -20,7 +20,7 @@ export abstract class FileStore {
   abstract remove(fileId: string): Promise<void>;
 }
 
-const FOLDER = 'feeflow-imports';
+const FOLDER = 'feepay-imports';
 
 @Injectable()
 export class CloudinaryFileStore extends FileStore {
@@ -35,9 +35,8 @@ export class CloudinaryFileStore extends FileStore {
   }
 
   /**
-   * The backend signs; the browser uploads straight to Cloudinary.
-   * The signature fixes a RANDOM public_id and type=authenticated (private), so the
-   * browser cannot choose the name or make the file public. The secret never leaves the API.
+   * We sign, the browser uploads straight to Cloudinary. The signature pins a random,
+   * private public_id, so the browser can't pick the name or make the file public.
    */
   signUpload(): UploadTicket {
     const { cloud_name, api_key, api_secret } = cloudinary.config();

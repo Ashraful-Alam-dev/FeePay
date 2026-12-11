@@ -3,12 +3,10 @@ import { API_URL } from "@/lib/api";
 
 /**
  * GET /api/auth/renew?next=/students
- *
- * Pages need the access cookie (15 min). When it has expired, the page sends the
- * browser here. This path is under /api/auth, so the browser includes the
- * refresh cookie (Path=/api/auth). We ask the API to rotate it and pass the new
- * Set-Cookie headers back, then return to the page. If refresh fails → /login.
- * (A file route wins over the /api/* rewrite in next.config.ts.)
+ * Pages send the browser here when the 15-minute access cookie has expired. The path is
+ * under /api/auth, so the refresh cookie comes along; we rotate it, pass the new
+ * Set-Cookie headers back and return to the page, or go to /login if that fails.
+ * This file route wins over the /api/* rewrite in next.config.ts.
  */
 export async function GET(req: NextRequest) {
   const next = req.nextUrl.searchParams.get("next") ?? "/students";

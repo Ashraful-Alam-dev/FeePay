@@ -6,14 +6,11 @@ import { remindersLog } from '../db/schema';
 import { ReminderSender } from './reminder.sender';
 
 /**
- * One reminder per overdue invoice per Dhaka day.
- *
- * For each invoice, in ONE transaction: insert reminders_log (invoice, today)
- * ON CONFLICT DO NOTHING RETURNING id.
- * - No row back → already sent today (a retry or a second worker): skip.
- * - Row back → send, then COMMIT. If send throws, the row rolls back, so the
- *   job's retry sends again. At-least-once: a crash between send and COMMIT
- *   can send twice; it can never silently send zero times.
+ * One reminder per overdue invoice per Dhaka day. Per invoice, in one transaction, we
+ * insert into reminders_log ON CONFLICT DO NOTHING. No row back means it already went
+ * out today, so we skip. Otherwise we send, then COMMIT; if the send throws, the row
+ * rolls back and the retry sends again. At-least-once: a crash between send and COMMIT
+ * can send twice, but never zero times.
  */
 @Injectable()
 export class RemindersService {

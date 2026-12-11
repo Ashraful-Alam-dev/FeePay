@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
+import { actorName, AuditService, bdt } from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
 import { batchScope } from '../auth/auth.types';
 import type { Db } from '../db/client';
@@ -17,6 +18,13 @@ import { idempotencyKeys, invoices, payments } from '../db/schema';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { money, toMoneyString } from '../money/money';
 import { LedgerWriter } from './ledger.writer';
+
+const METHOD_NAMES = {
+  cash: 'cash',
+  bkash: 'bKash',
+  nagad: 'Nagad',
+  bank: 'bank',
+} as const;
 
 export interface PaymentInput {
   invoiceId: string;
@@ -38,6 +46,7 @@ export class PaymentsService {
     @Inject(DB) private readonly db: Db,
     private readonly ledger: LedgerWriter,
     private readonly dashboard: DashboardService,
+    private readonly audit: AuditService,
   ) {}
 
   /** True when a payment with this transaction ID exists (the UNIQUE index still guards races). */
@@ -51,15 +60,13 @@ export class PaymentsService {
   }
 
   /**
-   * Records a payment exactly once per Idempotency-Key.
-   *
-   * 1. Claim the key (INSERT ... ON CONFLICT DO NOTHING). Only one request can win.
-   *    - Key already done      → return the stored response (a retry gets the same answer).
-   *    - Key still in progress → 409 (a double-click while the first is running).
-   *    - Same key, other body  → 422 (a client bug; never guess which one is right).
-   * 2. One transaction: lock the invoice row, check the balance, insert payment,
-   *    update invoice, insert ledger row, mark the key done. All or nothing.
-   * 3. After COMMIT: delete the dashboard cache.
+   * Records a payment once per Idempotency-Key.
+   * 1. Claim the key with INSERT ... ON CONFLICT DO NOTHING, so only one request wins.
+   *    A finished key returns the stored response, one still running gets 409, and the
+   *    same key with a different body gets 422 (a client bug; we don't guess).
+   * 2. In one transaction: lock the invoice row, check the balance, write the payment,
+   *    invoice and ledger rows, and mark the key done.
+   * 3. Clear the dashboard cache only after COMMIT.
    */
   async record(
     user: AuthUser,
@@ -115,18 +122,20 @@ export class PaymentsService {
     try {
       const { response, batch } = await this.db.transaction(async (tx) => {
         // Row lock: a second payment on this invoice waits here until we commit,
-        // then reads the NEW amount_paid. Without it, both read the old balance.
+        // then reads the new amount_paid. Without it, both read the old balance.
         const scope = batchScope(user);
         const { rows } = await tx.execute<{
           id: string;
           student_id: string;
           batch: string;
+          student_code: string;
+          name: string;
           amount_due: string;
           late_fee: string;
           amount_paid: string;
           status: 'unpaid' | 'partial' | 'paid' | 'overdue';
         }>(sql`
-          SELECT i.id, i.student_id, s.batch, i.amount_due, i.late_fee, i.amount_paid, i.status
+          SELECT i.id, i.student_id, s.batch, s.student_code, s.name, i.amount_due, i.late_fee, i.amount_paid, i.status
           FROM invoices i JOIN students s ON s.id = i.student_id
           WHERE i.id = ${input.invoiceId}
             AND (${scope}::text IS NULL OR s.batch = ${scope})
@@ -204,6 +213,20 @@ export class PaymentsService {
               eq(idempotencyKeys.key, key),
             ),
           );
+        const how = `${METHOD_NAMES[input.method]}${input.trxId ? `, TrxID ${input.trxId}` : ''}`;
+        await this.audit.record(
+          {
+            actor: user,
+            action: 'payment.recorded',
+            targetId: payment.id,
+            message: `Payment of ${bdt(payment.amount)} (${how}) recorded for ${inv.student_code} (${inv.name}) by ${actorName(user)}. ${
+              newRemaining.isZero()
+                ? 'Invoice is now fully paid.'
+                : `${bdt(toMoneyString(newRemaining))} still due.`
+            }`,
+          },
+          tx,
+        );
         return { response, batch: inv.batch };
       });
 

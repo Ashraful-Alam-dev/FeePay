@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { Db } from '../src/db/client';
 import { idempotencyKeys, invoices, ledgerEntries, payments } from '../src/db/schema';
+import { dhakaMonthStart } from '../src/common/dates';
 import { LedgerWriter } from '../src/payments/ledger.writer';
 import { createTestApp, login, resetDb, seedBasics } from './helpers';
 
@@ -145,6 +146,12 @@ describe('Invoices, payments, idempotency, dashboard cache (C3)', () => {
       expect(await db.select().from(payments)).toHaveLength(1);
     });
 
+    it('an admin cannot record a payment or read a screenshot', async () => {
+      await pay(admin, invoiceId, '100').expect(403);
+      await http().post('/api/payments/read-proof').set('Cookie', admin).expect(403);
+      expect(await db.select().from(payments)).toHaveLength(0);
+    });
+
     it('a missing key is refused', async () => {
       await http().post('/api/payments').set('Cookie', staff).send({ invoiceId, amount: '1', method: 'cash' }).expect(400);
     });
@@ -155,14 +162,104 @@ describe('Invoices, payments, idempotency, dashboard cache (C3)', () => {
       await http().post(`/api/invoices/generate?period=2026-12-01`).set('Cookie', admin).expect(201);
       const invoiceId = (await invoiceOf(seed.studentA.id)).id;
 
-      const d1 = await http().get('/api/dashboard').set('Cookie', staff).expect(200);
-      const d2 = await http().get('/api/dashboard').set('Cookie', staff).expect(200);
+      const d1 = await http().get('/api/dashboard').set('Cookie', admin).expect(200);
+      const d2 = await http().get('/api/dashboard').set('Cookie', admin).expect(200);
       expect(d2.body.computedAt).toBe(d1.body.computedAt); // served from the cache
 
       await pay(staff, invoiceId, '250').expect(201);
-      const d3 = await http().get('/api/dashboard').set('Cookie', staff).expect(200);
+      const d3 = await http().get('/api/dashboard').set('Cookie', admin).expect(200);
       expect(d3.body.computedAt).not.toBe(d1.body.computedAt);
-      expect(d3.body.outstanding).toBe('750.00');
+      expect(d3.body.outstanding).toBe('1750.00'); // both batches: 2 x 1,000 - 250
+    });
+
+    it('staff cannot see the dashboard', async () => {
+      await http().get('/api/dashboard').set('Cookie', staff).expect(403);
+      await http().get('/api/dashboard/charts').set('Cookie', staff).expect(403);
+    });
+  });
+
+  describe('staff performance', () => {
+    it('shows what each staff member collected and their batch collection rate', async () => {
+      const month = dhakaMonthStart();
+      await http().post(`/api/invoices/generate?period=${month}`).set('Cookie', admin).expect(201);
+      const invoiceId = (await invoiceOf(seed.studentA.id)).id;
+      await pay(staff, invoiceId, '400').expect(201);
+
+      await http().get('/api/staff/performance').set('Cookie', staff).expect(403);
+      const res = await http().get('/api/staff/performance').set('Cookie', admin).expect(200);
+      expect(res.body.month).toBe(month);
+      expect(res.body.staff).toEqual([
+        expect.objectContaining({
+          email: 'staff.a@test.local',
+          batch: 'A',
+          activeStudents: 1,
+          paymentsThisMonth: 1,
+          collectedThisMonth: '400.00',
+          collectedAllTime: '400.00',
+          billedThisMonth: '1000.00',
+          paidThisMonth: '400.00',
+          collectionRate: 40,
+          outstanding: '600.00',
+        }),
+      ]);
+    });
+  });
+
+  describe('staff home', () => {
+    it('shows my collections and who owes; reminds a guardian once a day', async () => {
+      await http().post(`/api/invoices/generate?period=${dhakaMonthStart()}`).set('Cookie', admin).expect(201);
+      const inv = await invoiceOf(seed.studentA.id);
+      await pay(staff, inv.id, '300').expect(201);
+
+      await http().get('/api/staff/me').set('Cookie', admin).expect(403);
+      const me = await http().get('/api/staff/me').set('Cookie', staff).expect(200);
+      expect(me.body).toMatchObject({
+        name: 'Staff A',
+        batch: 'A',
+        collectedToday: { count: 1, amount: '300.00' },
+        collectedThisMonth: { count: 1, amount: '300.00' },
+        batchRate: 30,
+        rank: 1,
+      });
+      expect(me.body.due).toEqual([
+        expect.objectContaining({ studentCode: 'A-1', owed: '700.00', overdueInvoices: 0 }),
+      ]); // only batch A
+
+      // Nothing overdue yet: no reminder.
+      await http().post(`/api/staff/reminders/${seed.studentA.id}`).set('Cookie', staff).expect(409);
+      await db.update(invoices).set({ status: 'overdue' }).where(eq(invoices.id, inv.id));
+      const sent = await http().post(`/api/staff/reminders/${seed.studentA.id}`).set('Cookie', staff).expect(201);
+      expect(sent.body).toEqual({ sentTo: '01700000001', balance: '700.00' });
+      await http().post(`/api/staff/reminders/${seed.studentA.id}`).set('Cookie', staff).expect(409); // once a day
+      await http().post(`/api/staff/reminders/${seed.studentB.id}`).set('Cookie', staff).expect(404); // other batch
+      const again = await http().get('/api/staff/me').set('Cookie', staff).expect(200);
+      expect(again.body.due[0].remindedToday).toBe(true);
+    });
+
+    it('only staff add one-off invoices', async () => {
+      const body = { studentId: seed.studentA.id, feeType: 'exam', amount: '500', dueDate: '2026-12-20' };
+      await http().post('/api/invoices').set('Cookie', admin).send(body).expect(403);
+      await http().post('/api/invoices').set('Cookie', staff).send(body).expect(201);
+    });
+  });
+
+  describe('payment with a transaction ID', () => {
+    it('a TrxID pays only once; cash ignores it', async () => {
+      await http().post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin).expect(201);
+      const invoiceId = (await invoiceOf(seed.studentA.id)).id;
+      const send = (method: string, trxId: string) =>
+        http().post('/api/payments').set('Cookie', staff).set('Idempotency-Key', randomUUID())
+          .send({ invoiceId, amount: '100', method, trxId });
+      await send('bkash', 'ABC12345XY').expect(201);
+      await send('nagad', 'ABC12345XY').expect(409);
+      await send('cash', 'ABC12345XY').expect(201); // cash: TrxID dropped, no clash
+      const rows = await db.select().from(payments);
+      expect(rows.map((r) => r.trxId).sort()).toEqual(['ABC12345XY', null]);
+    });
+
+    it('a screenshot without an image is refused and records nothing', async () => {
+      await http().post('/api/payments/read-proof').set('Cookie', staff).expect(400);
+      expect(await db.select().from(payments)).toHaveLength(0);
     });
   });
 });
@@ -186,12 +283,13 @@ describe('Atomic payment: a failed ledger insert leaves nothing behind (C3)', ()
     await resetDb(db);
     const seed = await seedBasics(db);
     const admin = await login(app, 'admin@test.local');
+    const staff = await login(app, 'staff.a@test.local');
     await request(app.getHttpServer()).post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin).expect(201);
     const [inv] = await db.select().from(invoices).where(eq(invoices.studentId, seed.studentA.id));
 
     await request(app.getHttpServer())
       .post('/api/payments')
-      .set('Cookie', admin)
+      .set('Cookie', staff)
       .set('Idempotency-Key', randomUUID())
       .send({ invoiceId: inv.id, amount: '500', method: 'bkash' })
       .expect(500);
