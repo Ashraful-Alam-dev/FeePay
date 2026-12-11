@@ -41,6 +41,7 @@ const ACTIONS: Record<string, string> = {
   'POST /api/payments/read-proof': 'read a payment screenshot',
   'POST /api/imports/sign': 'upload a student list',
   'POST /api/imports': 'start a student import',
+  'POST /api/job-runs/:name/run': 'run a scheduled job',
   'GET /api/imports': 'view imports',
   'GET /api/dashboard': 'view the dashboard',
   'GET /api/audit': 'view the audit log',

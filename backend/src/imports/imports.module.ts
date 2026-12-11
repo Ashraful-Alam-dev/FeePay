@@ -1,3 +1,4 @@
+import { InjectQueue } from '@nestjs/bullmq';
 import {
   Body,
   Controller,
@@ -5,12 +6,14 @@ import {
   HttpCode,
   Inject,
   Module,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
   UseGuards,
 } from '@nestjs/common';
 import { IsString, Matches } from 'class-validator';
+import type { Queue } from 'bullmq';
 import { desc } from 'drizzle-orm';
 import type { AuthUser } from '../auth/auth.types';
 import { CurrentUser, Roles } from '../auth/auth.types';
@@ -18,7 +21,8 @@ import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import { jobRuns } from '../db/schema';
-import { registerQueues } from '../queue/queue.config';
+import { registerQueues, SCHEDULED_QUEUE } from '../queue/queue.config';
+import { JOB_BUILDERS } from '../scheduler/scheduled-jobs';
 import { CloudinaryFileStore, FileStore } from './file-store';
 import { ImportsService } from './imports.service';
 
@@ -35,6 +39,7 @@ class ImportsController {
   constructor(
     private readonly imports: ImportsService,
     @Inject(DB) private readonly db: Db,
+    @InjectQueue(SCHEDULED_QUEUE) private readonly scheduled: Queue,
   ) {}
 
   // The browser asks for a signed upload ticket first.
@@ -75,6 +80,27 @@ class ImportsController {
       .from(jobRuns)
       .orderBy(desc(jobRuns.startedAt))
       .limit(50);
+  }
+
+  /**
+   * "Run now" on the /jobs page: adds the same job the cron would add today, with the
+   * same jobId. So it is safe to click twice, and a run the cron already did today is
+   * not repeated (BullMQ keeps finished jobIds for 7 days).
+   */
+  @Roles('admin')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 20, windowMs: 10 * 60 * 1000 })
+  @Post('job-runs/:name/run')
+  @HttpCode(202)
+  async runNow(@Param('name') name: string) {
+    const build = JOB_BUILDERS[name];
+    if (!build)
+      throw new NotFoundException('There is no scheduled job with that name');
+    const job = build();
+    const existing = await this.scheduled.getJob(job.jobId);
+    if (existing) return { jobId: job.jobId, added: false };
+    await this.scheduled.add(job.name, job.data, { jobId: job.jobId });
+    return { jobId: job.jobId, added: true };
   }
 }
 
