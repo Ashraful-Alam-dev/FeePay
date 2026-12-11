@@ -4,6 +4,7 @@ import { Cron } from '@nestjs/schedule';
 import type { Queue } from 'bullmq';
 import { SCHEDULED_QUEUE } from '../queue/queue.config';
 import {
+  dueSoonJob,
   invoicesJob,
   lateFeesJob,
   remindersJob,
@@ -36,6 +37,11 @@ export class CronService {
   @Cron('0 9 * * *', { name: 'reminders', timeZone: TZ })
   reminders() {
     return this.add(remindersJob());
+  }
+
+  @Cron('0 10 * * *', { name: 'due-soon-reminders', timeZone: TZ })
+  dueSoonReminders() {
+    return this.add(dueSoonJob());
   }
 
   async add(job: ScheduledJob) {

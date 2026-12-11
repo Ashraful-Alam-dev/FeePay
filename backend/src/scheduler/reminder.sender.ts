@@ -5,6 +5,8 @@ export interface Reminder {
   guardianPhone: string;
   studentName: string;
   balance: string;
+  /** Set for a due-soon heads-up; absent means the fee is already overdue. */
+  dueDate?: string;
 }
 
 /**
@@ -17,7 +19,9 @@ export class ReminderSender {
 
   async send(r: Reminder): Promise<void> {
     this.logger.log(
-      `to ${r.guardianPhone}: ${r.studentName} has an overdue fee of ${r.balance} BDT (invoice ${r.invoiceId})`,
+      r.dueDate
+        ? `to ${r.guardianPhone}: ${r.studentName}'s fee of ${r.balance} BDT is due on ${r.dueDate} (invoice ${r.invoiceId})`
+        : `to ${r.guardianPhone}: ${r.studentName} has an overdue fee of ${r.balance} BDT (invoice ${r.invoiceId})`,
     );
   }
 }

@@ -1,0 +1,21 @@
+student_code,name,batch,guardian_phone,fee_plan
+IMP-0001,Arif Hossain,A,01711000001,Monthly Standard
+IMP-0002,Nusrat Jahan,A,01811000002,Monthly Premium
+IMP-0003,Rakib Hasan,A,01911000003,Monthly Standard
+IMP-0004,Sadia Islam,A,01611000004,Monthly Standard
+IMP-0005,Tanvir Ahmed,A,01511000005,Monthly Premium
+IMP-0006,Farhana Akter,A,01711000006,Monthly Standard
+IMP-0007,Mehedi Rahman,A,01311000007,Monthly Standard
+IMP-0008,Sumaiya Khatun,B,01811000008,Monthly Standard
+IMP-0009,Imran Kabir,B,01911000009,Monthly Premium
+IMP-0010,Tasnim Ferdous,B,01711000010,Monthly Standard
+IMP-0011,Shafiq Uddin,B,01611000011,Monthly Standard
+IMP-0012,Lamia Chowdhury,B,01511000012,Monthly Premium
+IMP-0013,Nafis Iqbal,B,01311000013,Monthly Standard
+IMP-0014,Rumana Begum,B,01811000014,Monthly Standard
+IMP-0015,Sabbir Hossain,C,01911000015,Monthly Standard
+IMP-0016,Jannatul Ferdous,C,01711000016,Monthly Premium
+IMP-0017,Asif Mahmud,C,01611000017,Monthly Standard
+IMP-0018,Mitu Das,C,01511000018,Monthly Standard
+IMP-0019,Fahim Shahriar,C,01311000019,Monthly Premium
+IMP-0020,Ayesha Siddika,C,01811000020,Monthly Standard

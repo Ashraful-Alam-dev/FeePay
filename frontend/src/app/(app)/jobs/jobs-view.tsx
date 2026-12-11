@@ -1,17 +1,31 @@
 "use client";
 
-import { friendly, readable } from "@/lib/messages";
+import { friendly, messageOf, readable } from "@/lib/messages";
+import { Play } from "lucide-react";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { SortableTable, type ST_ColumnDef } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { dateTime } from "@/lib/format";
 import type { ImportJob, JobRun } from "@/lib/types";
 
+// The scheduled jobs, in the order they run in a day. `when` matches the @Cron lines
+// in backend/src/scheduler/cron.service.ts (all Asia/Dhaka time).
+const SCHEDULES = [
+  { name: "apply-late-fees", label: "Late fees", when: "Every day, 01:00", what: "Marks invoices past their due date as overdue and adds the late fee." },
+  { name: "generate-invoices", label: "Monthly invoices", when: "1st of the month, 06:00", what: "Creates this month's tuition invoice for every active student." },
+  { name: "send-reminders", label: "Overdue reminders", when: "Every day, 09:00", what: "Texts guardians of students with an overdue fee." },
+  { name: "due-soon-reminders", label: "Due-soon reminders", when: "Every day, 10:00", what: "Texts guardians 3 days before an unpaid fee is due." },
+] as const;
+
+const jobLabel = (name: string) => SCHEDULES.find((s) => s.name === name)?.label ?? name;
+
 const runColumns: ST_ColumnDef<JobRun>[] = [
   { accessorKey: "startedAt", header: "Started", Cell: ({ row }) => dateTime(row.original.startedAt) },
-  { accessorKey: "name", header: "Job" },
+  { accessorKey: "name", header: "Job", Cell: ({ row }) => jobLabel(row.original.name) },
   { accessorKey: "runKey", header: "Run key" },
   { accessorKey: "attempt", header: "Attempt" },
   {
@@ -34,7 +48,7 @@ const runColumns: ST_ColumnDef<JobRun>[] = [
 
 // Progress lives in PostgreSQL, so this page just asks the API every 2 s. Polling
 // instead of websockets keeps it simple, and jobs only take seconds.
-export function JobsView() {
+export function JobsView({ canRun }: { canRun: boolean }) {
   const [imports, setImports] = useState<ImportJob[] | null>(null);
   const [runs, setRuns] = useState<JobRun[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +86,14 @@ export function JobsView() {
     <>
       {error && <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="alert">{error} Retrying automatically…</p>}
       <Card>
+        <CardHeader><CardTitle className="text-base">Schedules</CardTitle></CardHeader>
+        <CardContent className="flex flex-col divide-y">
+          {SCHEDULES.map((s) => (
+            <ScheduleRow key={s.name} schedule={s} last={runs?.find((r) => r.name === s.name)} canRun={canRun} />
+          ))}
+        </CardContent>
+      </Card>
+      <Card>
         <CardHeader><CardTitle className="text-base">CSV imports</CardTitle></CardHeader>
         <CardContent className="flex flex-col gap-4">
           {imports === null && <p className="text-sm text-muted-foreground">Loading…</p>}
@@ -90,6 +112,53 @@ export function JobsView() {
         </CardContent>
       </Card>
     </>
+  );
+}
+
+function ScheduleRow({ schedule, last, canRun }: { schedule: (typeof SCHEDULES)[number]; last?: JobRun; canRun: boolean }) {
+  const [busy, setBusy] = useState(false);
+
+  async function runNow() {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/job-runs/${schedule.name}/run`, { method: "POST" });
+      if (!res.ok) {
+        toast.error(friendly(res.status, await messageOf(res)));
+        return;
+      }
+      const { added } = (await res.json()) as { added: boolean };
+      if (added) toast.success(`${schedule.label} started`, { description: "It appears under Scheduler runs in a few seconds." });
+      else toast.info(`${schedule.label} already ran for this period`, { description: "Running it again would change nothing." });
+    } catch {
+      toast.error(friendly(null));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{schedule.label}</p>
+        <p className="text-sm text-muted-foreground">{schedule.what}</p>
+      </div>
+      <span className="text-sm text-muted-foreground">{schedule.when}</span>
+      <span className="w-48 text-sm">
+        {last ? (
+          <>
+            <Badge variant={last.status === "failed" ? "destructive" : last.status === "done" ? "secondary" : "outline"}>{last.status}</Badge>{" "}
+            <span className="text-muted-foreground">{dateTime(last.startedAt)}</span>
+          </>
+        ) : (
+          <span className="text-muted-foreground">Not run yet</span>
+        )}
+      </span>
+      {canRun && (
+        <Button size="sm" variant="outline" onClick={runNow} disabled={busy}>
+          <Play className="size-3.5" /> {busy ? "Starting…" : "Run now"}
+        </Button>
+      )}
+    </div>
   );
 }
 

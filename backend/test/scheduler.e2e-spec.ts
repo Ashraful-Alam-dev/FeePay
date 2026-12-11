@@ -13,7 +13,8 @@ import { LateFeesService } from '../src/scheduler/late-fees.service';
 import { ReminderSender } from '../src/scheduler/reminder.sender';
 import { RemindersService } from '../src/scheduler/reminders.service';
 import { ScheduledProcessor } from '../src/scheduler/scheduled.processor';
-import { invoicesJob, lateFeesJob, remindersJob } from '../src/scheduler/scheduled-jobs';
+import { dueSoonJob, invoicesJob, lateFeesJob, remindersJob } from '../src/scheduler/scheduled-jobs';
+import type { Reminder } from '../src/scheduler/reminder.sender';
 import { createTestApp, login, resetDb, resetQueues, seedBasics } from './helpers';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
@@ -47,6 +48,7 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
     const now = new Date('2026-12-09T19:30:00Z');
     expect(lateFeesJob(now)).toEqual({ name: 'apply-late-fees', data: { today: '2026-12-10' }, jobId: 'late-fees-2026-12-10' });
     expect(remindersJob(now).jobId).toBe('reminders-2026-12-10');
+    expect(dueSoonJob(now)).toEqual({ name: 'due-soon-reminders', data: { today: '2026-12-10' }, jobId: 'due-soon-2026-12-10' });
     expect(invoicesJob(new Date('2026-11-30T18:30:00Z')).jobId).toBe('invoices-2026-12'); // 00:30 Dec 1 in Dhaka
   });
 
@@ -105,6 +107,29 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
     expect((await reminders.send('2026-11-11')).sent).toBe(0); // a duplicate run
     expect(await db.select().from(remindersLog)).toHaveLength(2);
     expect((await reminders.send('2026-11-12')).sent).toBe(2); // next day: new reminders
+  });
+
+  it('due-soon reminders: only invoices due in exactly 3 days, once per day, never paid ones', async () => {
+    const sent: Reminder[] = [];
+    const sender = new (class extends ReminderSender {
+      async send(r: Reminder) {
+        sent.push(r);
+      }
+    })();
+    const reminders = new RemindersService(db, sender);
+    // The invoices are due 2026-11-10.
+    expect((await reminders.sendDueSoon('2026-11-06')).sent).toBe(0); // 4 days ahead: too early
+    await db.update(invoices).set({ status: 'paid' }).where(eq(invoices.studentId, seed.studentB.id));
+    expect((await reminders.sendDueSoon('2026-11-07')).sent).toBe(1); // B already paid
+    expect(sent).toEqual([expect.objectContaining({ studentName: seed.studentA.name, dueDate: '2026-11-10', balance: '1000.00' })]);
+    expect((await reminders.sendDueSoon('2026-11-07')).sent).toBe(0); // a duplicate run
+    expect((await reminders.sendDueSoon('2026-11-08')).sent).toBe(0); // 2 days ahead: no longer matches
+
+    const processor = new ScheduledProcessor(invoicesSvc, lateFees, reminders, runs, new AuditService(db));
+    const job = { name: 'due-soon-reminders', data: { today: '2026-10-07' }, id: 'due-soon-2026-10-07', attemptsMade: 0 } as unknown as Job;
+    expect(await processor.process(job)).toBe(0); // nothing due on 2026-10-10
+    const [run] = await db.select().from(jobRuns);
+    expect(run).toMatchObject({ name: 'due-soon-reminders', runKey: 'due-soon-2026-10-07', status: 'done', rowsAffected: 0 });
   });
 
   it('processor: one job_runs row per attempt, failed attempts recorded', async () => {

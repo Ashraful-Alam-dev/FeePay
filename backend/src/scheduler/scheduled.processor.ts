@@ -7,15 +7,16 @@ import { logJobEvents } from '../queue/job-logging';
 import { DEFAULT_JOB_OPTIONS, SCHEDULED_QUEUE } from '../queue/queue.config';
 import { JobRunsService } from './job-runs.service';
 import { LateFeesService } from './late-fees.service';
-import { RemindersService } from './reminders.service';
+import { DUE_SOON_DAYS, RemindersService } from './reminders.service';
 import {
   APPLY_LATE_FEES,
+  DUE_SOON_REMINDERS,
   GENERATE_INVOICES,
   SEND_REMINDERS,
 } from './scheduled-jobs';
 
 /**
- * Runs the 3 scheduled jobs. Each one is safe to run twice (see learning.md);
+ * Runs the 4 scheduled jobs. Each one is safe to run twice (see learning.md);
  * each attempt writes one job_runs row. Dates come from the payload, never "now".
  */
 @Processor(SCHEDULED_QUEUE, { concurrency: 1 })
@@ -102,5 +103,12 @@ const WORK: Record<
     run: async (p, _period, today) => (await p.reminders.send(today)).sent,
     done: (n) =>
       `Payment reminder sent to ${n} ${n === 1 ? 'guardian' : 'guardians'}`,
+  },
+  [DUE_SOON_REMINDERS]: {
+    label: 'The daily due-soon reminders',
+    run: async (p, _period, today) =>
+      (await p.reminders.sendDueSoon(today)).sent,
+    done: (n) =>
+      `Due-soon reminder sent to ${n} ${n === 1 ? 'guardian' : 'guardians'} (fee due in ${DUE_SOON_DAYS} days)`,
   },
 };

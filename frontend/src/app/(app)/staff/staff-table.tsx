@@ -23,19 +23,22 @@ const columns: ST_ColumnDef<StaffPerformance>[] = [
   {
     accessorKey: "collectionRate",
     header: "Collection rate",
+    // Columns default to 180px; this cell holds a %, a badge, a bar and an amount line.
+    size: 280,
+    minSize: 260,
     Cell: ({ row }) => {
       const { collectionRate: rate, paidThisMonth, billedThisMonth } = row.original;
       const r = rating(rate);
       return (
-        <span className="flex min-w-44 flex-col gap-1">
+        <span className="flex w-full flex-col gap-1">
           <span className="flex items-center justify-between gap-2">
             <span className="font-semibold tabular-nums">{rate === null ? "–" : `${rate}%`}</span>
-            <Badge variant={r.variant}>{r.label}</Badge>
+            <Badge variant={r.variant} className="shrink-0 whitespace-nowrap">{r.label}</Badge>
           </span>
           <span className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <span className={`block h-full ${r.bar}`} style={{ width: `${Math.min(100, rate ?? 0)}%` }} />
           </span>
-          <span className="text-xs text-muted-foreground">{bdt(paidThisMonth)} of {bdt(billedThisMonth)}</span>
+          <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{bdt(paidThisMonth)} of {bdt(billedThisMonth)}</span>
         </span>
       );
     },
