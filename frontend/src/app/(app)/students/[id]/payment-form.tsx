@@ -135,7 +135,7 @@ export function PaymentForm({ studentId, invoices }: { studentId: string; invoic
         >
           {invoices.map((i) => (
             <option key={i.id} value={i.id}>
-              {monthLabel(i.period)} · {feeTypeLabel(i.feeType)}{i.title ? ` (${i.title})` : ""} · {i.status} · owes {bdt(remaining(i))}
+              {monthLabel(i.period)} · {feeTypeLabel(i.feeType)}{i.title ? ` (${i.title})` : ""}{i.feeType !== "tuition" ? ` · due ${i.dueDate}` : ""} · {i.status} · owes {bdt(remaining(i))}
             </option>
           ))}
         </select>
