@@ -10,13 +10,10 @@ export class LateFeesService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
   /**
-   * One statement: mark every unpaid/partial invoice past its due date as overdue, set its
-   * late fee from the plan, and write one late_fee ledger row per changed invoice.
-   *
-   * Safe to run twice: the WHERE only matches 'unpaid'/'partial'. After the first run they are
-   * 'overdue', so a second run (retry, cron in two workers) matches nothing. Payments never move
-   * an overdue invoice back to 'partial', so the fee can never be added twice.
-   *
+   * One statement marks every unpaid/partial invoice past due as overdue, sets the late
+   * fee from the plan and writes a late_fee ledger row for each.
+   * Safe to rerun: the WHERE only matches 'unpaid'/'partial', and payments never move an
+   * overdue invoice back, so the fee can't be added twice.
    * `today` comes from the job payload (Dhaka date), never CURRENT_DATE.
    */
   async apply(today: string): Promise<{ updated: number }> {

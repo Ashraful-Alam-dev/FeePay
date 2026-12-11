@@ -15,13 +15,11 @@ const RETRY_DELAYS_MS = [300, 1000]; // reads only: two more tries on a network 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * One API call from the Next.js server, with the user's access token.
- * - Every call has a timeout, so a hung API can't hang the page.
- * - Reads (GET) are retried on network errors and 502/503/504. Writes are never
- *   retried here: the payment form retries itself with the same Idempotency-Key.
- * - 4xx answers are returned as values with a plain message.
- * - 5xx and network errors throw a plain message, so a cached function never stores
- *   them and the nearest error boundary shows a "Try again" card.
+ * One API call from the Next.js server with the user's access token. Every call has a
+ * timeout. Only GETs are retried; writes never are, since the payment form retries
+ * itself with the same Idempotency-Key. 4xx comes back as a value; 5xx and network
+ * errors throw, so a cached function never stores them and the error boundary shows
+ * "Try again".
  */
 export async function api<T>(path: string, token: string, init: RequestInit = {}): Promise<ApiResult<T>> {
   const isRead = !init.method || init.method === "GET";
@@ -60,7 +58,7 @@ export async function requireToken(here: string): Promise<string> {
 
 export const renewUrl = (here: string) => `/api/auth/renew?next=${encodeURIComponent(here)}`;
 
-/** Turn a failed result into the right navigation: 401 → renew the session, else throw a plain message. */
+// Turns a failed result into the right navigation: renew the session on 401, otherwise throw.
 export function unwrap<T>(result: ApiResult<T>, here: string): T {
   if (result.ok) return result.data;
   if (result.status === 401) redirect(renewUrl(here));

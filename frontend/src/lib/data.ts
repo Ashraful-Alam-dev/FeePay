@@ -4,9 +4,9 @@ import { api } from "./api";
 import type { Charts, Dashboard, Invoice, LedgerEntry, StudentDetail } from "./types";
 
 /*
- * Page cache (D-018). The token is an ARGUMENT, so it is part of the cache key:
- * every user (and every 15-minute token) gets its own entries, and one user's
- * batch can never be served to another. Tags let the payment action refresh them.
+ * Page cache (D-018). The token is a function argument, so it's part of the cache key:
+ * each user (and each 15-minute token) gets its own entries, and one user's batch is
+ * never served to another. Tags let the payment action refresh them.
  */
 
 export async function getDashboard(token: string) {

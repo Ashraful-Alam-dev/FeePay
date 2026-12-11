@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { UnrecoverableError } from 'bullmq';
 import { parse } from 'csv-parse';
 import { eq, sql } from 'drizzle-orm';
+import { AuditService } from '../audit/audit.service';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { feePlans, importJobs } from '../db/schema';
@@ -19,15 +20,9 @@ interface RowError {
 }
 
 /**
- * The import-students job body (the processor only calls run()).
- *
- * Safe to run twice (retry, crash, re-added job):
- * - if the import is already `done`, it does nothing;
- * - students are UPSERTED by student_code, so a row processed twice is still one student;
- * - counters restart from 0 at the start of each run.
- *
- * Never blocks the event loop for long (J6): the CSV is streamed and every 500 rows
- * we await the database, so BullMQ can renew the job's lock in between.
+ * The import-students job body. Safe to run twice (retry, crash, re-added job): a `done`
+ * import is skipped, students are upserted by student_code, and counters restart at 0.
+ * The CSV is streamed and we await the DB every 500 rows, so BullMQ can renew the lock.
  */
 @Injectable()
 export class ImportRunner {
@@ -36,6 +31,7 @@ export class ImportRunner {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly files: FileStore,
+    private readonly audit: AuditService,
   ) {}
 
   async run(
@@ -111,7 +107,7 @@ export class ImportRunner {
       for (const e of invalid)
         if (errors.length < MAX_ERRORS_KEPT) errors.push(e);
       batch = [];
-      // Progress lives in PostgreSQL (J7); the /jobs page polls it.
+      // Progress lives in PostgreSQL; the /jobs page polls it.
       await this.db
         .update(importJobs)
         .set({ processedRows: processed, failedRows: failed, errors })
@@ -135,6 +131,12 @@ export class ImportRunner {
     this.logger.log(
       `import ${importJobId}: done (${processed} rows, ${failed} failed)`,
     );
+    await this.audit.record({
+      actor: 'system',
+      action: 'import.done',
+      targetId: importJobId,
+      message: `Student import finished: ${processed - failed} students added or updated${failed ? `, ${failed} rows skipped because of errors` : ''}`,
+    });
     return { processed, failed };
   }
 
@@ -189,5 +191,15 @@ export class ImportRunner {
       .update(importJobs)
       .set({ status: 'failed', error: message, finishedAt: new Date() })
       .where(eq(importJobs.id, importJobId));
+    // Library errors are not for people; show those as a general sentence.
+    const readable =
+      message.length < 150 && !/error|exception|econn|\{/i.test(message);
+    await this.audit.record({
+      actor: 'system',
+      action: 'import.failed',
+      outcome: 'failed',
+      targetId: importJobId,
+      message: `Student import failed: ${readable ? message : 'the file could not be processed. Please upload it again.'}`,
+    });
   }
 }

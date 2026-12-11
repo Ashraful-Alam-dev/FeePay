@@ -5,11 +5,8 @@ import { ledgerEntries } from '../db/schema';
 /** A transaction handle from db.transaction(async (tx) => ...). */
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
-/**
- * Writes one ledger row inside the caller's transaction.
- * A separate provider so a test can replace it with one that fails,
- * proving the payment transaction rolls back completely (C3).
- */
+// Writes one ledger row inside the caller's transaction. It's its own provider so a
+// test can swap in a failing one and check the payment rolls back completely.
 @Injectable()
 export class LedgerWriter {
   async write(tx: Tx, entry: typeof ledgerEntries.$inferInsert): Promise<void> {

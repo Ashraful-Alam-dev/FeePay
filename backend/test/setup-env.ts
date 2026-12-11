@@ -1,6 +1,5 @@
-// Runs before every integration test file.
-// Points the app at the TEST database and the TEST queue prefix, never the real ones.
-// process.env wins over backend/.env in ConfigModule, so these overrides take effect.
+// Runs before every integration test file and points the app at the test database and
+// test queue prefix. process.env wins over backend/.env, so these overrides stick.
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 

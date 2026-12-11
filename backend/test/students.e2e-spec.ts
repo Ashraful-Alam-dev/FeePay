@@ -131,5 +131,14 @@ describe('Students: batch scoping, search, paging (C2)', () => {
       .set('Cookie', admin)
       .expect(200);
     expect(off.body.status).toBe('inactive');
+    await http()
+      .post(`/api/students/${created.body.id}/activate`)
+      .set('Cookie', staff)
+      .expect(403);
+    const on = await http()
+      .post(`/api/students/${created.body.id}/activate`)
+      .set('Cookie', admin)
+      .expect(200);
+    expect(on.body.status).toBe('active');
   });
 });

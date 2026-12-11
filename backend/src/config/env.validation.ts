@@ -14,10 +14,7 @@ import {
   validateSync,
 } from 'class-validator';
 
-/**
- * Every environment variable the backend (api + worker) needs.
- * If one is missing or invalid, the app refuses to start.
- */
+// Every env var the api and worker need. If one is missing or invalid, the app won't start.
 export class Env {
   @Matches(/^postgres(ql)?:\/\//, {
     message: 'DATABASE_URL must start with postgresql://',

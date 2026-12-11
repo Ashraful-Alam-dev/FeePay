@@ -5,7 +5,7 @@ import type { ConnectionOptions, DefaultJobOptions } from 'bullmq';
 export const IMPORTS_QUEUE = 'imports';
 export const SCHEDULED_QUEUE = 'scheduled';
 
-/** Set once for every job (J5). */
+// Defaults for every job.
 export const DEFAULT_JOB_OPTIONS: DefaultJobOptions = {
   attempts: 3,
   backoff: { type: 'exponential', delay: 5000 }, // 5 s, 10 s
@@ -14,10 +14,10 @@ export const DEFAULT_JOB_OPTIONS: DefaultJobOptions = {
 };
 
 /**
- * Redis connection settings differ by process (BullMQ "Going to production"):
- * - worker: maxRetriesPerRequest null → waits and reconnects, never drops a job.
- * - api:    no offline queue, 1 retry → adding a job while Redis is down fails at once (503),
- *           so an HTTP request never hangs.
+ * Redis options differ by process (see BullMQ's "Going to production" guide).
+ * The worker uses maxRetriesPerRequest null, so it waits and reconnects instead of
+ * dropping a job. The api has no offline queue and 1 retry, so adding a job while Redis
+ * is down fails fast with 503 instead of hanging the request.
  */
 export function redisConnection(
   url: string,

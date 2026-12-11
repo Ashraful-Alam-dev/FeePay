@@ -22,7 +22,6 @@ export const IS_PUBLIC = 'isPublic';
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
 export const ROLES = 'roles';
-/** Route is only for these roles. */
 export const Roles = (...roles: AuthUser['role'][]) =>
   SetMetadata(ROLES, roles);
 

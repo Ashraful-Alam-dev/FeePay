@@ -1,11 +1,9 @@
 import Decimal from 'decimal.js';
 
 /**
- * All money math goes through this file.
- *
- * Why: JavaScript numbers are binary floats, so 0.1 + 0.2 = 0.30000000000000004.
- * node-postgres returns numeric(12,2) as a string ("2000.00") for the same reason.
- * We keep money as a string at the edges and as a Decimal while doing math.
+ * All money math goes through here. JS numbers are binary floats (0.1 + 0.2 is
+ * 0.30000000000000004), and node-postgres returns numeric(12,2) as a string, so we keep
+ * money as a string at the edges and as a Decimal while doing math.
  */
 export type Money = Decimal;
 
@@ -24,7 +22,6 @@ export function money(value: string | Decimal): Money {
   return new Decimal(value.trim());
 }
 
-/** Exact sum of many amounts. */
 export function sumMoney(values: Array<string | Decimal>): Money {
   return values.reduce<Decimal>(
     (total, v) => total.plus(money(v)),

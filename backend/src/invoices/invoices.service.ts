@@ -17,11 +17,9 @@ export class InvoicesService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
   /**
-   * Creates one invoice per active student for the month, plus one `invoice` ledger row each.
-   * Safe to run twice (button, cron, retry, two workers): UNIQUE (student_id, period) +
-   * ON CONFLICT DO NOTHING means a second run inserts nothing, so it also writes no ledger rows.
-   * One statement = atomic: invoices and their ledger rows appear together or not at all.
-   * Used by POST /invoices/generate and by the worker's generate-invoices job.
+   * One invoice and one `invoice` ledger row per active student for the month.
+   * Safe to rerun: the UNIQUE index plus ON CONFLICT DO NOTHING means a second run
+   * inserts nothing, and as one statement the invoices and ledger rows land together.
    */
   async generateForPeriod(period: string): Promise<{ created: number }> {
     if (!/^\d{4}-\d{2}-01$/.test(period)) {

@@ -19,10 +19,10 @@ const TTL_MS = 10 * 60 * 1000;
 const key = (scope: string) => `dashboard:${scope}`;
 
 /**
- * Cache-aside: read the cache; on a miss, compute from PostgreSQL and store for 10 minutes.
- * Invalidation: the payment service deletes the keys AFTER its transaction commits.
- * (Deleting before commit lets a parallel reader cache the old totals again.)
- * The cache is in this process's memory: correct with one API instance only (D-004).
+ * Cache-aside with a 10 minute TTL. The payment service deletes the keys after its
+ * transaction commits; deleting before commit lets a parallel reader cache the old
+ * totals again. The cache lives in process memory, so it's only right with one API
+ * instance (D-004).
  */
 @Injectable()
 export class DashboardService {
@@ -84,11 +84,8 @@ export class DashboardService {
     return totals;
   }
 
-  /**
-   * Chart data, computed fresh each time (small grouped queries on indexed columns):
-   * invoiced vs collected for the last 6 months, invoice status counts, and what is
-   * still owed per fee type. Months are Dhaka months.
-   */
+  // Chart data, computed fresh each time: small grouped queries on indexed columns.
+  // Months are Dhaka months.
   async charts(batch: string | null, monthStart: string) {
     const batchFilter = batch === null ? sql`TRUE` : sql`s.batch = ${batch}`;
     const [months, statuses, feeTypes] = await Promise.all([

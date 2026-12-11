@@ -4,11 +4,8 @@ import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { jobRuns } from '../db/schema';
 
-/**
- * One job_runs row per ATTEMPT of a scheduled job: 'running' when it starts,
- * then 'done' (with rows affected) or 'failed' (with the error).
- * A final failure is therefore never silent: it is a 'failed' row on the /jobs page.
- */
+// One job_runs row per attempt: 'running' at start, then 'done' (rows affected) or
+// 'failed' (the error). So a final failure always shows up on the /jobs page.
 @Injectable()
 export class JobRunsService {
   private readonly logger = new Logger(JobRunsService.name);

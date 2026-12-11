@@ -21,6 +21,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { actorName, AuditService } from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
 import { batchScope, CurrentUser, Roles } from '../auth/auth.types';
 import { StudentsService } from './students.service';
@@ -86,9 +87,19 @@ class UpdateStudentDto {
   feePlanId?: string;
 }
 
+const FIELD_NAMES: Record<string, string> = {
+  name: 'name',
+  batch: 'batch',
+  guardianPhone: 'guardian phone',
+  feePlanId: 'fee plan',
+};
+
 @Controller()
 export class StudentsController {
-  constructor(private readonly students: StudentsService) {}
+  constructor(
+    private readonly students: StudentsService,
+    private readonly audit: AuditService,
+  ) {}
 
   @Get('students')
   list(@CurrentUser() user: AuthUser, @Query() query: ListQuery) {
@@ -107,24 +118,69 @@ export class StudentsController {
 
   @Roles('admin')
   @Post('students')
-  create(@Body() dto: CreateStudentDto) {
-    return this.students.create(dto);
+  async create(@CurrentUser() user: AuthUser, @Body() dto: CreateStudentDto) {
+    const s = await this.students.create(dto);
+    await this.audit.record({
+      actor: user,
+      action: 'student.created',
+      targetId: s.id,
+      message: `New student ${s.studentCode} (${s.name}) added to batch ${s.batch} by ${actorName(user)}`,
+    });
+    return s;
   }
 
   @Roles('admin')
   @Patch('students/:id')
-  update(
+  async update(
+    @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateStudentDto,
   ) {
-    return this.students.update(id, dto);
+    const s = await this.students.update(id, dto);
+    const changed = Object.keys(dto).map((k) => FIELD_NAMES[k] ?? k);
+    await this.audit.record({
+      actor: user,
+      action: 'student.updated',
+      targetId: s.id,
+      message: `Student ${s.studentCode} (${s.name}) updated by ${actorName(user)}${changed.length ? `: ${changed.join(', ')} changed` : ''}`,
+    });
+    return s;
   }
 
   @Roles('admin')
   @Post('students/:id/deactivate')
   @HttpCode(200)
-  deactivate(@Param('id', ParseUUIDPipe) id: string) {
-    return this.students.deactivate(id);
+  deactivate(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.changeStatus(user, id, 'inactive');
+  }
+
+  @Roles('admin')
+  @Post('students/:id/activate')
+  @HttpCode(200)
+  activate(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.changeStatus(user, id, 'active');
+  }
+
+  private async changeStatus(
+    user: AuthUser,
+    id: string,
+    status: 'active' | 'inactive',
+  ) {
+    const s = await this.students.setStatus(id, status);
+    const verb = status === 'active' ? 'activated' : 'deactivated';
+    await this.audit.record({
+      actor: user,
+      action: `student.${verb}`,
+      targetId: s.id,
+      message: `Student ${s.studentCode} (${s.name}) ${verb} by ${actorName(user)}`,
+    });
+    return s;
   }
 
   @Get('fee-plans')

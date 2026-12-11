@@ -1,4 +1,4 @@
-# FeeFlow Lite: plan
+# FeePay: plan
 
 **5 commits.** Each commit is one working step: it builds, and all its tests pass. The assistant never commits; you commit and then say "committed".
 

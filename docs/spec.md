@@ -1,4 +1,4 @@
-# FeeFlow Lite: spec
+# FeePay: spec
 
 What we build and the rules we follow. The 5 commits and their status are in [plan.md](plan.md); the reasons behind choices are in [decision.md](decision.md).
 
@@ -91,6 +91,7 @@ All ids uuid, every table has `created_at`, money is `numeric(12,2)` in BDT.
 - **import_jobs**: file_id (Cloudinary public id), status (`queued`/`processing`/`done`/`failed`), total_rows, processed_rows, failed_rows, errors jsonb (first 100 bad rows), error text, created_by, finished_at
 - **reminders_log**: invoice_id, sent_on (date). `UNIQUE (invoice_id, sent_on)`
 - **job_runs**: name, run_key (the jobId), attempt, started_at, finished_at, rows_affected, status (`running`/`done`/`failed`), error
+- **audit_log**: actor_id (no FK, null for the system), actor (short name), action, outcome (`success`/`failed`), message (one plain sentence), target_id, ip (D-025)
 
 ## Jobs: the rules
 **Queues and jobs (only these):**
@@ -150,7 +151,7 @@ All ids uuid, every table has `created_at`, money is `numeric(12,2)` in BDT.
 Not used: editing, grouping, virtualization, row selection, column drag-and-drop, pinning, extra locales. Row data passed to the table must be stable (fetched on the server or memoized).
 
 ## Pages (4)
-`/login`, `/students` (list, search, import, dashboard card), `/students/[id]` (invoices, ledger, payment form), `/jobs` (import progress, scheduler runs).
+`/login`, `/students` (list, search, import), `/dashboard` and `/staff` (admin only: totals and staff collection performance; D-027), `/students/[id]` (invoices, ledger, payment form), `/jobs` (import progress, scheduler runs), `/audit` (admin only: who did what, done or failed; D-025).
 
 ## Out of scope
 Parent portal, OTP, real SMS/email, PDF receipts, reports, Bull Board, deployment, multi-tenancy, payment gateways, fee-plan UI, cleanup job.

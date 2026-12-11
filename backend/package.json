@@ -46,6 +46,7 @@
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
+    "sharp": "^0.35.6",
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {

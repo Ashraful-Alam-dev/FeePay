@@ -11,8 +11,8 @@ export const CSV_HEADER = [
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 /**
- * Checks the CONTENT, not the file name: a renamed .exe or image is rejected.
- * Reads only the first 64 KB: must be UTF-8 text with no NUL bytes, and the first line
+ * Checks the content, not the file name, so a renamed .exe or image is rejected.
+ * Only the first 64 KB is read: it must be UTF-8 with no NUL bytes, and the first line
  * must be exactly our header.
  */
 export async function checkCsvStart(stream: Readable): Promise<string | null> {

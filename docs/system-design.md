@@ -1,4 +1,4 @@
-# FeeFlow Lite: system design
+# FeePay: system design
 
 Short enough to read in 10 minutes. Every claim points at the code or test that proves it (checked 2026-12-11).
 
@@ -111,6 +111,7 @@ sequenceDiagram
 | Reminder sender fails | The `reminders_log` row rolls back with it; the retry sends. | At-least-once: may send twice after a crash, never zero. | fail once → one row after retry |
 | API restarts | Cache and rate-limit counters are empty. | Cache is rebuilt from PostgreSQL; counters restart (a few extra login tries). | by design (D-004) |
 | Worker changes data (import, late fees) | Dashboard may lag up to 10 min (API cache) / a few min (web cache). | Totals are only a view; the ledger and invoices are always current. | known trade-off, `learning.md` |
+| An audit row can't be saved | The action still succeeds; the server logs a warning. | Audit rows are best effort, except the payment's, which commits with the payment (D-025). | `audit.e2e-spec` covers the happy path |
 | PostgreSQL is down | Everything returns errors; `/api/health` → 503. Single point of failure. | Nothing is written, so nothing is half-written. | `health.e2e-spec` (up case) |
 
 ## 5. Guarantees

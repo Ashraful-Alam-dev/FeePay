@@ -29,8 +29,8 @@ export class HealthService implements OnApplicationShutdown {
     @Inject(DB) private readonly db: Db,
     config: ConfigService,
   ) {
-    // The API's Redis connection fails fast: no retry queue, short timeout.
-    // A health check (and later, adding a job) must answer, not hang.
+    // The API's Redis connection fails fast (no retry queue, short timeout), so a
+    // health check or a job add answers instead of hanging.
     this.redis = new Redis(config.getOrThrow<string>('REDIS_URL'), {
       lazyConnect: true,
       enableOfflineQueue: false,

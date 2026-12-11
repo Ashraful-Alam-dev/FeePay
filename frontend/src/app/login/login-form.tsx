@@ -30,7 +30,10 @@ export function LoginForm() {
       });
       if (res.ok) {
         const next = params.get("next");
-        router.replace(next?.startsWith("/") && !next.startsWith("//") ? next : "/students");
+        // Each role starts on its own overview: admin the dashboard, staff their collections.
+        const { user } = (await res.json().catch(() => ({}))) as { user?: { role?: string } };
+        const home = user?.role === "admin" ? "/dashboard" : "/collect";
+        router.replace(next?.startsWith("/") && !next.startsWith("//") && next !== "/students" ? next : home);
         router.refresh();
         return;
       }
@@ -51,7 +54,7 @@ export function LoginForm() {
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
-        <CardTitle>FeeFlow Lite</CardTitle>
+        <CardTitle>FeePay</CardTitle>
         <CardDescription>Sign in to record fees</CardDescription>
       </CardHeader>
       <CardContent>

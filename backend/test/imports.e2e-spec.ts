@@ -1,3 +1,4 @@
+import { AuditService } from '../src/audit/audit.service';
 import { getQueueToken } from '@nestjs/bullmq';
 import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import type { Queue } from 'bullmq';
@@ -29,7 +30,7 @@ const GOOD_CSV = [
 ].join('\n');
 
 // Cloudinary returns raw files as <signed id>.csv
-const newFileId = () => `feeflow-imports/${randomUUID()}.csv`;
+const newFileId = () => `feepay-imports/${randomUUID()}.csv`;
 
 async function waitFor<T>(read: () => Promise<T>, done: (v: T) => boolean, ms = 30_000): Promise<T> {
   const until = Date.now() + ms;
@@ -104,7 +105,7 @@ describe('CSV import: API checks, worker, reconciliation (C4)', () => {
     expect(codes).toEqual(['A-1', 'B-1', 'S-1', 'S-2', 'S-3']);
 
     // At-least-once: the same import delivered again (retry, crash) is a no-op...
-    const runner = new ImportRunner(db, memoryFiles);
+    const runner = new ImportRunner(db, memoryFiles, new AuditService(db));
     await runner.run(res.body.id);
     // ...and even a forced re-run of every row upserts by student_code: still one row each.
     await db.update(importJobs).set({ status: 'processing' }).where(eq(importJobs.id, res.body.id));

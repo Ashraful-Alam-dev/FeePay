@@ -2,6 +2,7 @@
 
 import { Plus } from "lucide-react";
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
@@ -33,6 +34,7 @@ export function AddInvoiceDialog({ studentId, tuitionAmount }: { studentId: stri
       const r = await addInvoice({ studentId, feeType, title, amount, dueDate });
       setState(r);
       if (r.ok) {
+        toast.success(r.message);
         setOpen(false);
         setTitle("");
         setAmount("");

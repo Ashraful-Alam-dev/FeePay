@@ -27,11 +27,8 @@ export class StudentsService {
 
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  /**
-   * Object-level authorization lives HERE, in the WHERE clause:
-   * a staff user's batch is part of every query. A missing check in a
-   * controller or the UI cannot leak another batch's students.
-   */
+  // Batch scoping lives in the WHERE clause: a staff user's batch is part of every
+  // query, so a missed check in a controller or the UI still can't leak other batches.
   private scope(batch: string | null): SQL | undefined {
     return batch === null ? undefined : eq(students.batch, batch);
   }
@@ -79,7 +76,7 @@ export class StudentsService {
     return { items, total, page, pageSize };
   }
 
-  /** 404 (not 403) for another batch's student: do not even confirm it exists. */
+  // Another batch's student gets a 404, so staff can't even tell it exists.
   async get(batch: string | null, id: string) {
     const [row] = await this.db
       .select({
@@ -125,14 +122,15 @@ export class StudentsService {
     return row;
   }
 
-  async deactivate(id: string) {
+  /** Inactive students keep their history but get no new monthly invoices. */
+  async setStatus(id: string, status: 'active' | 'inactive') {
     const [row] = await this.db
       .update(students)
-      .set({ status: 'inactive' })
+      .set({ status })
       .where(eq(students.id, id))
       .returning();
     if (!row) throw new NotFoundException('Student not found');
-    this.logger.log(`deactivated student ${row.studentCode}`);
+    this.logger.log(`student ${row.studentCode} is now ${status}`);
     return row;
   }
 

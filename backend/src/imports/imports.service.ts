@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { desc, eq } from 'drizzle-orm';
+import { actorName, AuditService } from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
@@ -25,17 +26,15 @@ export class ImportsService {
     @Inject(DB) private readonly db: Db,
     private readonly files: FileStore,
     @InjectQueue(IMPORTS_QUEUE) private readonly queue: Queue,
+    private readonly audit: AuditService,
   ) {}
 
   signUpload() {
     return this.files.signUpload();
   }
 
-  /**
-   * J9 order: check the file → save the import_jobs row as queued → add the job → 202.
-   * The row is saved FIRST, so if the API crashes before adding the job,
-   * the worker's start-up reconciliation still finds the row and adds it.
-   */
+  // We save the import_jobs row before adding the job, so if the API crashes in between,
+  // the worker's start-up reconcile still finds the row and adds it.
   async create(user: AuthUser, fileId: string) {
     const size = await this.files.size(fileId);
     if (size === null) throw new BadRequestException('Uploaded file not found');
@@ -56,7 +55,7 @@ export class ImportsService {
     this.logger.log(`import ${row.id} saved as queued (${size} bytes)`);
 
     try {
-      // Payload is only the id (J3). The jobId makes a second add a no-op while the job exists.
+      // Payload is only the id. The jobId makes a second add a no-op while the job exists.
       await this.queue.add(
         'import-students',
         { importJobId: row.id },
@@ -79,6 +78,12 @@ export class ImportsService {
         'Queue unavailable, please upload again',
       );
     }
+    await this.audit.record({
+      actor: user,
+      action: 'import.started',
+      targetId: row.id,
+      message: `${actorName(user)} uploaded a student list (${Math.max(1, Math.round(size / 1024))} KB) and started an import`,
+    });
     return row;
   }
 

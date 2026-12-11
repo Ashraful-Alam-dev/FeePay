@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { and, eq, isNull } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { AuditService } from '../audit/audit.service';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { refreshTokens, users } from '../db/schema';
@@ -32,6 +33,7 @@ export class AuthService {
     @Inject(DB) private readonly db: Db,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly audit: AuditService,
   ) {}
 
   async login(email: string, password: string): Promise<Session> {
@@ -69,6 +71,7 @@ export class AuthService {
 
     if (row.revokedAt) {
       await this.revokeFamily(row.familyId);
+      await this.auditReuse(row.userId);
       this.logger.warn(
         `refresh token REUSE detected, family ${row.familyId} revoked`,
       );
@@ -88,6 +91,7 @@ export class AuthService {
       .returning({ id: refreshTokens.id });
     if (revoked.length === 0) {
       await this.revokeFamily(row.familyId);
+      await this.auditReuse(row.userId);
       throw new UnauthorizedException(
         'Refresh token reused; please log in again',
       );
@@ -104,13 +108,37 @@ export class AuthService {
     );
   }
 
-  async logout(presented: string | undefined): Promise<void> {
-    if (!presented) return;
+  /** Returns who logged out, if the cookie was still known. */
+  async logout(presented: string | undefined): Promise<AuthUser | null> {
+    if (!presented) return null;
     const [row] = await this.db
-      .select({ familyId: refreshTokens.familyId })
+      .select({
+        familyId: refreshTokens.familyId,
+        id: users.id,
+        email: users.email,
+        role: users.role,
+        batch: users.batch,
+      })
       .from(refreshTokens)
+      .innerJoin(users, eq(users.id, refreshTokens.userId))
       .where(eq(refreshTokens.tokenHash, sha256(presented)));
-    if (row) await this.revokeFamily(row.familyId);
+    if (!row) return null;
+    await this.revokeFamily(row.familyId);
+    return { id: row.id, email: row.email, role: row.role, batch: row.batch };
+  }
+
+  private async auditReuse(userId: string) {
+    const [user] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId));
+    if (!user) return;
+    await this.audit.record({
+      actor: user,
+      action: 'auth.token_reused',
+      outcome: 'failed',
+      message: `An old sign-in token for ${user.email} was used again. It may have been copied, so all of their sessions were signed out.`,
+    });
   }
 
   private async revokeFamily(familyId: string) {

@@ -13,9 +13,9 @@ import {
 const TZ = 'Asia/Dhaka';
 
 /**
- * Cron handlers only compute the Dhaka date key, add ONE job and log it.
- * The work itself runs in the processor, with retries.
- * Two workers = every cron fires twice: the jobId and idempotent SQL make the 2nd a no-op.
+ * Cron handlers only work out the Dhaka date key, add one job and log it; the processor
+ * does the real work, with retries. With two workers every cron fires twice, but the
+ * jobId and idempotent SQL make the second one a no-op.
  */
 @Injectable()
 export class CronService {

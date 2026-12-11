@@ -29,6 +29,13 @@
       "when": 1796939451868,
       "tag": "0003_fee_types",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796959147448,
+      "tag": "0004_audit_log",
+      "breakpoints": true
     }
   ]
 }

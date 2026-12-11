@@ -1,9 +1,11 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types';
-import { batchScope, CurrentUser } from '../auth/auth.types';
+import { batchScope, CurrentUser, Roles } from '../auth/auth.types';
 import { dhakaMonthStart } from '../common/dates';
 import { DashboardService } from './dashboard.service';
 
+// Admin only: staff work from the student pages and don't see totals.
+@Roles('admin')
 @Controller('dashboard')
 class DashboardController {
   constructor(private readonly dashboard: DashboardService) {}

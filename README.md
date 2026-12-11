@@ -1,4 +1,4 @@
-# FeeFlow Lite
+# FeePay
 
 A small fee-collection app for an institute, built as a backend learning project: money correctness, transactions, row locks, idempotency, authorization, safe uploads, background jobs, scheduling, caching and rate limiting.
 
@@ -9,8 +9,10 @@ A small fee-collection app for an institute, built as a backend learning project
 
 ## What works
 - **Login** with a 15-minute access JWT and a rotating 7-day refresh token, both httpOnly cookies; reuse of an old refresh token logs everyone in that session out. 5 login attempts per 15 minutes.
-- **Students** (`/students`): server-side search and paging (shadcn-table), staff see only their batch, dashboard card, CSV import (admin).
-- **Student page** (`/students/[id]`): invoices, ledger, payment form with an Idempotency-Key; the page and dashboard refresh after a payment.
+- **Students** (`/students`): server-side search and paging (shadcn-table), staff see only their batch, CSV import (admin).
+- **Student page** (`/students/[id]`): invoices, ledger, payment form with an Idempotency-Key; a bKash/Nagad/bank screenshot only fills in the amount, method and TrxID, and staff submit the payment themselves. Only staff record payments; admins see a note instead of the form. Admins can make a student active or inactive.
+- **Admin only:** Dashboard (`/dashboard`), Staff performance (`/staff`, collection rate per staff and batch), Audit log (`/audit`).
+- **Staff home** (`/collect`, "My collections"): today's and this month's collections, batch rate and rank, and who still owes, with Call / Remind guardian / Collect. Staff record payments and add invoices; the admin oversees.
 - **Jobs** (`/jobs`): import progress (polled every 2 s) and scheduler run history.
 - **Worker**: CSV import (streamed, 500 rows per batch), monthly invoices, nightly late fees, daily reminders (a log line), all in Asia/Dhaka time and safe to run twice. Unfinished work is re-added from PostgreSQL on start.
 - **Tests**: 19 unit + 45 integration tests against real PostgreSQL (`neondb_test`) and Redis (test key prefix).
@@ -25,7 +27,7 @@ Needs Node.js 22+.
 1. Env files, one per app (never commit the real ones):
    - `backend/.env.example` → `backend/.env`: all secrets (database, Redis, JWT, Cloudinary, seed passwords). Used by the API and the worker.
    - `frontend/.env.example` → `frontend/.env.local`: only `API_URL` (server-side; the browser calls `/api/*` on the web app, which proxies it).
-2. Database, once: `cd backend`, `npm install`, `npm run db:migrate`, `npm run db:seed` (logins: `admin@feeflow.test`, `staff.a@feeflow.test`, passwords from `backend/.env`).
+2. Database, once: `cd backend`, `npm install`, `npm run db:migrate`, `npm run db:seed` (logins: `admin@feepay.com`, and `staff.a@`, `staff.b@`, `staff.c@feepay.com` for batches A, B and C, passwords from `backend/.env`. The seed also writes three months of invoices and payments with a different pay rate per batch, but only into an empty invoices table; `npm run db:seed -- --fresh` empties the dev database first).
 3. Three terminals:
    - API: `cd backend` then `npm run start:dev` → http://localhost:4000/api/health
    - Worker: `cd backend` then `npm run start:worker:dev`

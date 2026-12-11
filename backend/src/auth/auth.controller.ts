@@ -11,6 +11,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { IsEmail, IsString, MinLength } from 'class-validator';
 import type { CookieOptions, Request, Response } from 'express';
+import { actorName, AuditService } from '../audit/audit.service';
 import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import { AuthService, Session } from './auth.service';
 import type { AuthUser } from './auth.types';
@@ -36,6 +37,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly config: ConfigService,
+    private readonly audit: AuditService,
   ) {}
 
   /** 5 attempts per 15 minutes per IP; the 6th gets 429 with Retry-After. */
@@ -46,10 +48,17 @@ export class AuthController {
   @HttpCode(200)
   async login(
     @Body() dto: LoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const session = await this.auth.login(dto.email, dto.password);
     this.setCookies(res, session);
+    await this.audit.record({
+      actor: session.user,
+      action: 'auth.login',
+      ip: req.ip,
+      message: `${actorName(session.user)} signed in`,
+    });
     return { user: session.user };
   }
 
@@ -74,8 +83,16 @@ export class AuthController {
   @Post('logout')
   @HttpCode(204)
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    await this.auth.logout(this.refreshCookie(req));
+    const user = await this.auth.logout(this.refreshCookie(req));
     this.clearCookies(res);
+    if (user) {
+      await this.audit.record({
+        actor: user,
+        action: 'auth.logout',
+        ip: req.ip,
+        message: `${actorName(user)} signed out`,
+      });
+    }
   }
 
   @Get('me')

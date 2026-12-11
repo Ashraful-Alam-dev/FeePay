@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { AuditModule } from './audit/audit.module';
 import { validateEnv } from './config/env.validation';
 import { DatabaseModule } from './db/database.module';
 
@@ -14,6 +15,7 @@ import { DatabaseModule } from './db/database.module';
       validate: validateEnv,
     }),
     DatabaseModule,
+    AuditModule,
   ],
 })
 export class CoreModule {}

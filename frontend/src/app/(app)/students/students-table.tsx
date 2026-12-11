@@ -20,8 +20,9 @@ const columns: ST_ColumnDef<StudentRow>[] = [
   },
   { accessorKey: "name", header: "Name" },
   { accessorKey: "batch", header: "Batch" },
-  { accessorKey: "feePlan", header: "Fee plan" },
+  // Same order as the CSV import: student_code,name,batch,guardian_phone,fee_plan
   { accessorKey: "guardianPhone", header: "Guardian phone" },
+  { accessorKey: "feePlan", header: "Fee plan" },
   {
     accessorKey: "status",
     header: "Status",
@@ -31,11 +32,8 @@ const columns: ST_ColumnDef<StudentRow>[] = [
   },
 ];
 
-/**
- * Server-side pagination and search (concept 4): the page and the search text live in the
- * URL. Changing them navigates; the server component fetches that one page from the API,
- * and PostgreSQL does the filtering with its indexes. The table only displays it.
- */
+// Server-side paging and search: page and search text live in the URL, the server
+// component fetches that one page, and PostgreSQL filters with its indexes.
 export function StudentsTable({ page, q }: { page: StudentPage; q: string }) {
   const router = useRouter();
   const pathname = usePathname();

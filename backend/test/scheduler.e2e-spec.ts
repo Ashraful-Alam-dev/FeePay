@@ -1,3 +1,4 @@
+import { AuditService } from '../src/audit/audit.service';
 import { getQueueToken } from '@nestjs/bullmq';
 import { INestApplication } from '@nestjs/common';
 import type { Job, Queue } from 'bullmq';
@@ -72,11 +73,11 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
   it('a partial payment on an overdue invoice keeps it overdue; no second fee is added', async () => {
     await lateFees.apply('2026-11-11');
     const [inv] = await db.select().from(invoices).where(eq(invoices.studentId, seed.studentA.id));
-    const admin = await login(app, 'admin@test.local');
+    const staff = await login(app, 'staff.a@test.local');
     const pay = (amount: string) =>
       request(app.getHttpServer())
         .post('/api/payments')
-        .set('Cookie', admin)
+        .set('Cookie', staff)
         .set('Idempotency-Key', randomUUID())
         .send({ invoiceId: inv.id, amount, method: 'nagad' });
 
@@ -108,7 +109,7 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
 
   it('processor: one job_runs row per attempt, failed attempts recorded', async () => {
     const reminders = new RemindersService(db, new ReminderSender());
-    const processor = new ScheduledProcessor(invoicesSvc, lateFees, reminders, runs);
+    const processor = new ScheduledProcessor(invoicesSvc, lateFees, reminders, runs, new AuditService(db));
     const job = (name: string, data: object, jobId: string, attemptsMade = 0) =>
       ({ name, data, id: jobId, attemptsMade }) as unknown as Job;
 
@@ -120,6 +121,7 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
       { apply: () => Promise.reject(new Error('db timeout')) } as unknown as LateFeesService,
       reminders,
       runs,
+      new AuditService(db),
     );
     await expect(broken.process(job('apply-late-fees', { today: '2026-12-11' }, 'late-fees-2026-12-11'))).rejects.toThrow();
 
