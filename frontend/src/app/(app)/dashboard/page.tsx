@@ -7,6 +7,7 @@ import { requireToken, unwrap } from "@/lib/api";
 import { getCharts } from "@/lib/data";
 import { currentRole } from "@/lib/session";
 import { DashboardCharts } from "./charts";
+import { QuickActions } from "./quick-actions";
 
 export default function DashboardPage() {
   return (
@@ -27,6 +28,7 @@ async function AdminDashboard() {
   if ((await currentRole()) !== "admin") return <AdminOnlyNotice what="the dashboard" />;
   return (
     <>
+      <QuickActions />
       <SectionBoundary title="Summary">
         <Suspense fallback={<Skeleton className="h-24 w-full" />}>
           <StatsCards here="/dashboard" />

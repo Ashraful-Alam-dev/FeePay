@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { FileText, HandCoins, History, LayoutDashboard, ListChecks, LogOut, Trophy, Users, Wallet } from "lucide-react";
+import { FileText, HandCoins, History, LayoutDashboard, ListChecks, LogOut, MessageSquareText, Receipt, Trophy, Users, Wallet } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
   SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar,
@@ -15,6 +15,9 @@ const ITEMS = {
   collect: { href: "/collect", label: "My collections", icon: HandCoins },
   students: { href: "/students", label: "Students", icon: Users },
   staff: { href: "/staff", label: "Staff performance", icon: Trophy },
+  expenses: { href: "/expenses", label: "Expenses", icon: Receipt },
+  reminders: { href: "/reminders", label: "Reminders", icon: MessageSquareText },
+  payroll: { href: "/payroll", label: "Payroll", icon: Wallet },
   jobs: { href: "/jobs", label: "Jobs", icon: ListChecks },
   reports: { href: "/reports", label: "Reports", icon: FileText },
   audit: { href: "/audit", label: "Audit log", icon: History },
@@ -22,8 +25,8 @@ const ITEMS = {
 
 // Each role's menu, in order: the overview page comes first.
 const MENU: Record<Role, (typeof ITEMS)[keyof typeof ITEMS][]> = {
-  admin: [ITEMS.dashboard, ITEMS.students, ITEMS.staff, ITEMS.jobs, ITEMS.reports, ITEMS.audit],
-  staff: [ITEMS.collect, ITEMS.students, ITEMS.jobs],
+  admin: [ITEMS.dashboard, ITEMS.students, ITEMS.expenses, ITEMS.payroll, ITEMS.reminders, ITEMS.staff, ITEMS.jobs, ITEMS.reports, ITEMS.audit],
+  staff: [ITEMS.collect, ITEMS.students, ITEMS.expenses, ITEMS.reminders, ITEMS.jobs],
 };
 
 /** `nav` and `user` are streamed in by the layout once it knows who is signed in. */

@@ -1,9 +1,30 @@
 import { BullModule } from '@nestjs/bullmq';
+import {
+  DynamicModule,
+  Inject,
+  Injectable,
+  Module,
+  OnApplicationShutdown,
+} from '@nestjs/common';
+import { Redis, type RedisOptions } from 'ioredis';
 import { ConfigService } from '@nestjs/config';
 import type { ConnectionOptions, DefaultJobOptions } from 'bullmq';
 
 export const IMPORTS_QUEUE = 'imports';
 export const SCHEDULED_QUEUE = 'scheduled';
+/** Batch work a person starts: payroll calculation, reports. */
+export const WORK_QUEUE = 'work';
+/** One job per payslip email (Brevo), rate limited. */
+export const EMAIL_QUEUE = 'email';
+/** One job per fee reminder (fake SMS outbox), rate limited. */
+export const REMINDERS_QUEUE = 'reminders';
+export const ALL_QUEUES = [
+  IMPORTS_QUEUE,
+  SCHEDULED_QUEUE,
+  WORK_QUEUE,
+  EMAIL_QUEUE,
+  REMINDERS_QUEUE,
+] as const;
 
 // Defaults for every job.
 export const DEFAULT_JOB_OPTIONS: DefaultJobOptions = {
@@ -26,20 +47,59 @@ export function redisConnection(
   // Options, not a ready ioredis instance: then BullMQ creates the connections itself
   // and also closes them on shutdown (it never closes an instance passed in).
   return role === 'worker'
-    ? { url, maxRetriesPerRequest: null }
+    ? { ...(url ? { url } : {}), maxRetriesPerRequest: null }
     : {
-        url,
+        ...(url ? { url } : {}),
         maxRetriesPerRequest: 1,
         enableOfflineQueue: false,
         connectTimeout: 3000,
       };
 }
 
+const BULL_CONNECTION = Symbol('BULL_CONNECTION');
+
+/** Closes the shared queue connection after every queue and worker has closed. */
+@Injectable()
+class BullConnectionCloser implements OnApplicationShutdown {
+  constructor(@Inject(BULL_CONNECTION) private readonly conn: Redis) {}
+  async onApplicationShutdown() {
+    await this.conn.quit().catch(() => this.conn.disconnect());
+  }
+}
+
+@Module({})
+class BullConnectionModule {
+  static for(role: 'api' | 'worker'): DynamicModule {
+    return {
+      module: BullConnectionModule,
+      providers: [
+        {
+          provide: BULL_CONNECTION,
+          inject: [ConfigService],
+          useFactory: (config: ConfigService) =>
+            new Redis(
+              config.getOrThrow<string>('REDIS_URL'),
+              redisConnection('', role) as RedisOptions,
+            ),
+        },
+        BullConnectionCloser,
+      ],
+      exports: [BULL_CONNECTION],
+    };
+  }
+}
+
+/**
+ * One Redis connection per process for every queue (D-033). Redis Cloud's free plan
+ * allows ~30 connections and BullMQ would otherwise open one per Queue instance; a
+ * worker still opens one extra blocking connection per queue it consumes.
+ */
 export function bullRoot(role: 'api' | 'worker') {
   return BullModule.forRootAsync({
-    inject: [ConfigService],
-    useFactory: (config: ConfigService) => ({
-      connection: redisConnection(config.getOrThrow<string>('REDIS_URL'), role),
+    imports: [BullConnectionModule.for(role)],
+    inject: [ConfigService, BULL_CONNECTION],
+    useFactory: (config: ConfigService, connection: Redis) => ({
+      connection,
       prefix: config.getOrThrow<string>('BULLMQ_PREFIX'),
       defaultJobOptions: DEFAULT_JOB_OPTIONS,
     }),
@@ -47,4 +107,4 @@ export function bullRoot(role: 'api' | 'worker') {
 }
 
 export const registerQueues = () =>
-  BullModule.registerQueue({ name: IMPORTS_QUEUE }, { name: SCHEDULED_QUEUE });
+  BullModule.registerQueue(...ALL_QUEUES.map((name) => ({ name })));

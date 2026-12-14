@@ -18,5 +18,5 @@ export async function remindGuardian(studentId: string): Promise<ActionResult> {
     return { ok: false, message: "Could not reach the server. Try again." };
   }
   if (!result.ok) return { ok: false, message: result.message };
-  return { ok: true, message: `Reminder for ${bdt(result.data.balance)} sent to ${result.data.sentTo}.` };
+  return { ok: true, message: `Reminder for ${bdt(result.data.balance)} queued to ${result.data.sentTo}. Track it under Reminders.` };
 }

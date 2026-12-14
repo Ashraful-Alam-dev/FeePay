@@ -4,17 +4,15 @@ import { INestApplication } from '@nestjs/common';
 import type { Job, Queue } from 'bullmq';
 import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../src/db/client';
-import { invoices, jobRuns, ledgerEntries, remindersLog } from '../src/db/schema';
+import { invoices, jobRuns, ledgerEntries } from '../src/db/schema';
 import { InvoicesService } from '../src/invoices/invoices.service';
 import { SCHEDULED_QUEUE } from '../src/queue/queue.config';
+import { RedisService } from '../src/redis/redis.module';
 import { CronService } from '../src/scheduler/cron.service';
 import { JobRunsService } from '../src/scheduler/job-runs.service';
 import { LateFeesService } from '../src/scheduler/late-fees.service';
-import { ReminderSender } from '../src/scheduler/reminder.sender';
-import { RemindersService } from '../src/scheduler/reminders.service';
 import { ScheduledProcessor } from '../src/scheduler/scheduled.processor';
-import { dueSoonJob, invoicesJob, lateFeesJob, remindersJob } from '../src/scheduler/scheduled-jobs';
-import type { Reminder } from '../src/scheduler/reminder.sender';
+import { feeRemindersJob, invoicesJob, lateFeesJob } from '../src/scheduler/scheduled-jobs';
 import { createTestApp, login, resetDb, resetQueues, seedBasics } from './helpers';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
@@ -47,8 +45,7 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
   it('"today" is the Dhaka date: 2026-12-09T19:30Z is already 2026-12-10', () => {
     const now = new Date('2026-12-09T19:30:00Z');
     expect(lateFeesJob(now)).toEqual({ name: 'apply-late-fees', data: { today: '2026-12-10' }, jobId: 'late-fees-2026-12-10' });
-    expect(remindersJob(now).jobId).toBe('reminders-2026-12-10');
-    expect(dueSoonJob(now)).toEqual({ name: 'due-soon-reminders', data: { today: '2026-12-10' }, jobId: 'due-soon-2026-12-10' });
+    expect(feeRemindersJob(now)).toEqual({ name: 'fee-reminders', data: { today: '2026-12-10' }, jobId: 'fee-reminders-2026-12-10' });
     expect(invoicesJob(new Date('2026-11-30T18:30:00Z')).jobId).toBe('invoices-2026-12'); // 00:30 Dec 1 in Dhaka
   });
 
@@ -89,52 +86,9 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
     expect((await pay('700').expect(201)).body.invoice).toMatchObject({ status: 'paid', remaining: '0.00' });
   });
 
-  it('reminders: a sender failing once → exactly one row after the retry; a 3rd run sends nothing', async () => {
-    await lateFees.apply('2026-11-11'); // 2 overdue invoices
-    let calls = 0;
-    const flaky = new (class extends ReminderSender {
-      async send() {
-        calls += 1;
-        if (calls === 1) throw new Error('SMS gateway timeout');
-      }
-    })();
-    const reminders = new RemindersService(db, flaky);
-
-    await expect(reminders.send('2026-11-11')).rejects.toThrow('SMS gateway timeout');
-    expect(await db.select().from(remindersLog)).toHaveLength(0); // rolled back with the failed send
-
-    expect((await reminders.send('2026-11-11')).sent).toBe(2); // the retry
-    expect((await reminders.send('2026-11-11')).sent).toBe(0); // a duplicate run
-    expect(await db.select().from(remindersLog)).toHaveLength(2);
-    expect((await reminders.send('2026-11-12')).sent).toBe(2); // next day: new reminders
-  });
-
-  it('due-soon reminders: only invoices due in exactly 3 days, once per day, never paid ones', async () => {
-    const sent: Reminder[] = [];
-    const sender = new (class extends ReminderSender {
-      async send(r: Reminder) {
-        sent.push(r);
-      }
-    })();
-    const reminders = new RemindersService(db, sender);
-    // The invoices are due 2026-11-10.
-    expect((await reminders.sendDueSoon('2026-11-06')).sent).toBe(0); // 4 days ahead: too early
-    await db.update(invoices).set({ status: 'paid' }).where(eq(invoices.studentId, seed.studentB.id));
-    expect((await reminders.sendDueSoon('2026-11-07')).sent).toBe(1); // B already paid
-    expect(sent).toEqual([expect.objectContaining({ studentName: seed.studentA.name, dueDate: '2026-11-10', balance: '1000.00' })]);
-    expect((await reminders.sendDueSoon('2026-11-07')).sent).toBe(0); // a duplicate run
-    expect((await reminders.sendDueSoon('2026-11-08')).sent).toBe(0); // 2 days ahead: no longer matches
-
-    const processor = new ScheduledProcessor(invoicesSvc, lateFees, reminders, runs, new AuditService(db));
-    const job = { name: 'due-soon-reminders', data: { today: '2026-10-07' }, id: 'due-soon-2026-10-07', attemptsMade: 0 } as unknown as Job;
-    expect(await processor.process(job)).toBe(0); // nothing due on 2026-10-10
-    const [run] = await db.select().from(jobRuns);
-    expect(run).toMatchObject({ name: 'due-soon-reminders', runKey: 'due-soon-2026-10-07', status: 'done', rowsAffected: 0 });
-  });
-
   it('processor: one job_runs row per attempt, failed attempts recorded', async () => {
-    const reminders = new RemindersService(db, new ReminderSender());
-    const processor = new ScheduledProcessor(invoicesSvc, lateFees, reminders, runs, new AuditService(db));
+    const reminders = {} as never; // fee reminders have their own tests (reminders.e2e-spec)
+    const processor = new ScheduledProcessor(invoicesSvc, lateFees, reminders, {} as never, {} as never, {} as never, runs, new AuditService(db));
     const job = (name: string, data: object, jobId: string, attemptsMade = 0) =>
       ({ name, data, id: jobId, attemptsMade }) as unknown as Job;
 
@@ -145,6 +99,9 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
       invoicesSvc,
       { apply: () => Promise.reject(new Error('db timeout')) } as unknown as LateFeesService,
       reminders,
+      {} as never,
+      {} as never,
+      {} as never,
       runs,
       new AuditService(db),
     );
@@ -162,10 +119,13 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
   it('cron firing twice (two workers) adds one job per run key', async () => {
     await resetQueues(app);
     const queue = app.get<Queue>(getQueueToken(SCHEDULED_QUEUE));
-    const cron = new CronService(queue);
+    // Two instances, each with its own CronService, sharing Redis.
+    const a = new CronService(queue, app.get(RedisService));
+    const b = new CronService(queue, app.get(RedisService));
     const now = new Date('2026-12-10T19:00:00Z'); // 01:00 Dhaka on Dec 11
-    await cron.add(lateFeesJob(now));
-    await cron.add(lateFeesJob(now));
+    await Promise.all([a.add(lateFeesJob(now)), b.add(lateFeesJob(now))]);
+    const redis = app.get(RedisService);
+    expect(await redis.client.exists(redis.key('lock:cron:late-fees-2026-12-11'))).toBe(1); // the lock
     const counts = await queue.getJobCounts();
     expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(1);
     expect(await queue.getJob('late-fees-2026-12-11')).toBeDefined();

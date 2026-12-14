@@ -14,6 +14,7 @@ import { InvoicesTable, LedgerTable } from "./tables";
 import { PaymentForm } from "./payment-form";
 import { StatusToggle } from "./status-toggle";
 import { AddInvoiceDialog } from "./add-invoice-dialog";
+import { PaymentsCard } from "./payments-card";
 
 export default function StudentPage({ params }: PageProps<"/students/[id]">) {
   return (
@@ -41,7 +42,7 @@ async function StudentDetail({ params }: { params: PageProps<"/students/[id]">["
     if (result.status === 404) notFound(); // also another batch's student: we don't say it exists
     throw new Error(result.message);
   }
-  const { student, invoices, ledger } = result.data;
+  const { student, invoices, ledger, payments } = result.data;
   const payable = invoices.filter((i) => i.status !== "paid");
   // Display-only totals in paisa (integers), never floats.
   const paisa = (v: string) => { const [a, b = ""] = v.split("."); return BigInt(a) * BigInt(100) + BigInt((b + "00").slice(0, 2)); };
@@ -87,6 +88,10 @@ async function StudentDetail({ params }: { params: PageProps<"/students/[id]">["
               {role === "staff" && <AddInvoiceDialog studentId={student.id} tuitionAmount={student.feeAmount} />}
             </CardHeader>
             <CardContent><InvoicesTable data={invoices} /></CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle className="text-base">Payments</CardTitle></CardHeader>
+            <CardContent><PaymentsCard studentId={student.id} payments={payments} admin={role === "admin"} /></CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle className="text-base">Ledger</CardTitle></CardHeader>

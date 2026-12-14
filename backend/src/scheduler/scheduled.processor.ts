@@ -5,14 +5,20 @@ import { AuditService, monthName } from '../audit/audit.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { logJobEvents } from '../queue/job-logging';
 import { DEFAULT_JOB_OPTIONS, SCHEDULED_QUEUE } from '../queue/queue.config';
+import { RecurringBillsService } from '../expenses/expenses.service';
+import { PayrollService } from '../payroll/payroll.service';
+import { CleanupService } from './cleanup.service';
 import { JobRunsService } from './job-runs.service';
 import { LateFeesService } from './late-fees.service';
-import { DUE_SOON_DAYS, RemindersService } from './reminders.service';
+import { FeeRemindersService } from '../reminders/fee-reminders.service';
 import {
   APPLY_LATE_FEES,
-  DUE_SOON_REMINDERS,
+  BILLS_DUE_SOON,
+  FEE_REMINDERS,
+  PAYROLL_DRAFT,
+  RECURRING_EXPENSES,
+  WEEKLY_CLEANUP,
   GENERATE_INVOICES,
-  SEND_REMINDERS,
 } from './scheduled-jobs';
 
 /**
@@ -24,7 +30,10 @@ export class ScheduledProcessor extends WorkerHost {
   constructor(
     readonly invoices: InvoicesService,
     readonly lateFees: LateFeesService,
-    readonly reminders: RemindersService,
+    readonly reminders: FeeRemindersService,
+    readonly bills: RecurringBillsService,
+    readonly cleanup: CleanupService,
+    readonly payroll: PayrollService,
     private readonly runs: JobRunsService,
     private readonly audit: AuditService,
   ) {
@@ -98,17 +107,38 @@ const WORK: Record<
     done: (n) =>
       `Late fee added to ${n} ${n === 1 ? 'invoice that is' : 'invoices that are'} past the due date`,
   },
-  [SEND_REMINDERS]: {
-    label: 'The daily payment reminders',
-    run: async (p, _period, today) => (await p.reminders.send(today)).sent,
+  [FEE_REMINDERS]: {
+    label: 'The daily fee reminders',
+    run: async (p, _period, today) => (await p.reminders.plan(today)).queued,
     done: (n) =>
-      `Payment reminder sent to ${n} ${n === 1 ? 'guardian' : 'guardians'}`,
+      `${n} fee ${n === 1 ? 'reminder' : 'reminders'} queued for guardians (3 days before, on, or 7 days after the due date)`,
   },
-  [DUE_SOON_REMINDERS]: {
-    label: 'The daily due-soon reminders',
-    run: async (p, _period, today) =>
-      (await p.reminders.sendDueSoon(today)).sent,
+  [RECURRING_EXPENSES]: {
+    label: 'Creating the monthly bills',
+    run: async (p, period) => (await p.bills.generate(period)).created,
+    done: (n, period) =>
+      `${n} monthly ${n === 1 ? 'bill' : 'bills'} (rent, internet...) for ${monthName(period)} created automatically`,
+  },
+  [BILLS_DUE_SOON]: {
+    label: 'The daily due-bill check',
+    run: (p, _period, today) => p.bills.notifyDueSoon(today),
     done: (n) =>
-      `Due-soon reminder sent to ${n} ${n === 1 ? 'guardian' : 'guardians'} (fee due in ${DUE_SOON_DAYS} days)`,
+      `${n} ${n === 1 ? 'bill is' : 'bills are'} due within 3 days; admins were notified`,
+  },
+  [PAYROLL_DRAFT]: {
+    label: 'Opening the monthly payroll',
+    run: async (p, period) => {
+      const before = await p.payroll.listRuns();
+      await p.payroll.ensureDraft(period);
+      return before.some((r) => r.period === period) ? 0 : 1;
+    },
+    done: (_n, period) =>
+      `Payroll sheet for ${monthName(period)} opened as a draft. Fill in classes, hours and bonuses, then run it.`,
+  },
+  [WEEKLY_CLEANUP]: {
+    label: 'The weekly cleanup',
+    run: (p, _period, today) => p.cleanup.run(today),
+    done: (n) =>
+      `Weekly cleanup removed ${n} expired files and old finished jobs`,
   },
 };

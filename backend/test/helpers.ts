@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { Test, TestingModuleBuilder } from '@nestjs/testing';
@@ -12,7 +13,8 @@ import type { Db } from '../src/db/client';
 import { DB } from '../src/db/database.module';
 import { feePlans, students, users } from '../src/db/schema';
 import { FileStore, UploadTicket } from '../src/imports/file-store';
-import { IMPORTS_QUEUE, SCHEDULED_QUEUE } from '../src/queue/queue.config';
+import { ALL_QUEUES } from '../src/queue/queue.config';
+import { RedisService } from '../src/redis/redis.module';
 import { WorkerModule } from '../src/worker.module';
 
 type Customize = (b: TestingModuleBuilder) => TestingModuleBuilder;
@@ -29,15 +31,24 @@ export async function createTestApp(
   const app = moduleRef.createNestApplication({ logger: ['error', 'warn'] });
   configureApp(app);
   await app.init();
+  // Rate limit, cache and idempotency keys now live in Redis (D-033) and outlive an
+  // app instance; every suite starts with none, as it did with the in-memory ones.
+  const redis = app.get(RedisService);
+  if (!redis.prefix.includes('test'))
+    throw new Error('createTestApp refused: not the test prefix');
+  await redis.delPattern('*');
   return { app, db: app.get<Db>(DB) };
 }
 
 /** Boots the real worker (BullMQ workers + cron + start-up reconcile). */
-export async function createTestWorker(): Promise<INestApplicationContext> {
-  const moduleRef = await Test.createTestingModule({ imports: [WorkerModule] })
-    .overrideProvider(FileStore)
-    .useValue(memoryFiles)
-    .compile();
+export async function createTestWorker(
+  customize: Customize = (b) => b,
+): Promise<INestApplicationContext> {
+  const moduleRef = await customize(
+    Test.createTestingModule({ imports: [WorkerModule] })
+      .overrideProvider(FileStore)
+      .useValue(memoryFiles),
+  ).compile();
   moduleRef.useLogger(['error', 'warn']);
   await moduleRef.init(); // a TestingModule is itself an application context
   return moduleRef;
@@ -57,20 +68,26 @@ export async function resetDb(db: Db): Promise<void> {
     );
   }
   await db.execute(sql`
-    TRUNCATE users, refresh_tokens, fee_plans, students, invoices, payments,
-             ledger_entries, idempotency_keys, import_jobs, reminders_log, job_runs, audit_log
+    TRUNCATE users, refresh_tokens, fee_plans, students, invoices, payments, jobs, job_items, notifications, expenses, expense_files, recurring_bills, fee_reminders,
+             employees, payroll_runs, payroll_entries, payslips, refunds,
+             ledger_entries, import_jobs, reminders_log, job_runs, audit_log
     RESTART IDENTITY CASCADE
   `);
 }
 
 /** Empties both test queues (they live under TEST_BULLMQ_PREFIX, never the real prefix). */
 export async function resetQueues(app: INestApplicationContext): Promise<void> {
-  for (const name of [IMPORTS_QUEUE, SCHEDULED_QUEUE]) {
+  for (const name of ALL_QUEUES) {
     const queue = app.get<Queue>(getQueueToken(name));
     if (!queue.opts.prefix?.includes('test'))
       throw new Error('resetQueues refused: not the test prefix');
     await queue.obliterate({ force: true });
   }
+  // Cache, rate limit and idempotency keys of the test prefix.
+  const redis = app.get(RedisService);
+  if (!redis.prefix.includes('test'))
+    throw new Error('resetQueues refused: not the test prefix');
+  await redis.delPattern('*');
 }
 
 export const PASSWORD = 'test-password-1';
@@ -160,7 +177,8 @@ export async function login(
 /** In-memory stand-in for Cloudinary: tests must not depend on a file host. */
 class MemoryFiles extends FileStore {
   files = new Map<string, Buffer>();
-  put(fileId: string, content: string | Buffer) {
+  /** Test setup: place a file under a known id (the browser's upload in real life). */
+  place(fileId: string, content: string | Buffer) {
     this.files.set(
       fileId,
       Buffer.isBuffer(content) ? content : Buffer.from(content),
@@ -182,6 +200,11 @@ class MemoryFiles extends FileStore {
   }
   async remove(fileId: string) {
     this.files.delete(fileId);
+  }
+  async put(folder: string, content: Buffer, ext: string) {
+    const id = `${folder}/${randomUUID()}${ext ? `.${ext}` : ''}`;
+    this.files.set(id, content);
+    return id;
   }
 }
 export const memoryFiles = new MemoryFiles();

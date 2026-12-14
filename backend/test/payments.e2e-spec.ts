@@ -3,7 +3,8 @@ import { eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { Db } from '../src/db/client';
-import { idempotencyKeys, invoices, ledgerEntries, payments } from '../src/db/schema';
+import { invoices, ledgerEntries, payments, students } from '../src/db/schema';
+import { RedisService } from '../src/redis/redis.module';
 import { dhakaMonthStart } from '../src/common/dates';
 import { LedgerWriter } from '../src/payments/ledger.writer';
 import { createTestApp, login, resetDb, seedBasics } from './helpers';
@@ -229,7 +230,7 @@ describe('Invoices, payments, idempotency, dashboard cache (C3)', () => {
       await http().post(`/api/staff/reminders/${seed.studentA.id}`).set('Cookie', staff).expect(409);
       await db.update(invoices).set({ status: 'overdue' }).where(eq(invoices.id, inv.id));
       const sent = await http().post(`/api/staff/reminders/${seed.studentA.id}`).set('Cookie', staff).expect(201);
-      expect(sent.body).toEqual({ sentTo: '01700000001', balance: '700.00' });
+      expect(sent.body).toMatchObject({ sentTo: '01700000001', balance: '700.00', status: 'queued' }); // goes through the outbox
       await http().post(`/api/staff/reminders/${seed.studentA.id}`).set('Cookie', staff).expect(409); // once a day
       await http().post(`/api/staff/reminders/${seed.studentB.id}`).set('Cookie', staff).expect(404); // other batch
       const again = await http().get('/api/staff/me').set('Cookie', staff).expect(200);
@@ -255,6 +256,43 @@ describe('Invoices, payments, idempotency, dashboard cache (C3)', () => {
       await send('cash', 'ABC12345XY').expect(201); // cash: TrxID dropped, no clash
       const rows = await db.select().from(payments);
       expect(rows.map((r) => r.trxId).sort()).toEqual(['ABC12345XY', null]);
+    });
+
+    it('one screenshot pays one due: a bigger transfer pays it in full and the extra is marked for refund (D-031)', async () => {
+      await http().post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin).expect(201);
+      const invoiceId = (await invoiceOf(seed.studentA.id)).id; // 1000.00 due
+      const res = await http().post('/api/payments').set('Cookie', staff).set('Idempotency-Key', randomUUID())
+        .send({ invoiceId, amount: '1050', method: 'bkash', trxId: 'CLQ2HMI3MU' }).expect(201);
+      expect(res.body.invoice).toMatchObject({ status: 'paid', remaining: '0.00' });
+      expect(res.body.payment).toMatchObject({ amount: '1000.00', extraAmount: '50.00' });
+      expect(res.body.refundNote).toBe('Refund extra 50.00 BDT to the guardian (Staff A).');
+      const ledger = await db.select().from(ledgerEntries).where(eq(ledgerEntries.type, 'payment'));
+      expect(ledger.map((l) => l.amount)).toEqual(['-1000.00']); // only the due reaches the ledger
+    });
+
+    it('the same TrxID on another student is refused and names where it was used', async () => {
+      await http().post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin).expect(201);
+      const a = (await invoiceOf(seed.studentA.id)).id;
+      await http().post('/api/payments').set('Cookie', staff).set('Idempotency-Key', randomUUID())
+        .send({ invoiceId: a, amount: '300', method: 'bkash', trxId: 'TRX0000AAA' }).expect(201);
+      // Another student (batch A) paying with the same screenshot.
+      const [other] = await db.insert(students).values({
+        studentCode: 'A-2', name: 'Sibling', batch: 'A', guardianPhone: '01700000009', feePlanId: seed.plan.id,
+      }).returning();
+      await http().post('/api/invoices').set('Cookie', staff)
+        .send({ studentId: other.id, feeType: 'exam', amount: '300', dueDate: '2026-12-20' }).expect(201);
+      const b = (await invoiceOf(other.id)).id;
+      const res = await http().post('/api/payments').set('Cookie', staff).set('Idempotency-Key', randomUUID())
+        .send({ invoiceId: b, amount: '300', method: 'bkash', trxId: 'TRX0000AAA' }).expect(409);
+      expect(res.body.message).toContain(seed.studentA.studentCode);
+      expect(res.body.message).toContain('One screenshot pays one due');
+    });
+
+    it('cash more than the due is still refused', async () => {
+      await http().post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin).expect(201);
+      const invoiceId = (await invoiceOf(seed.studentA.id)).id;
+      await http().post('/api/payments').set('Cookie', staff).set('Idempotency-Key', randomUUID())
+        .send({ invoiceId, amount: '1050', method: 'cash' }).expect(400);
     });
 
     it('a screenshot without an image is refused and records nothing', async () => {
@@ -287,10 +325,11 @@ describe('Atomic payment: a failed ledger insert leaves nothing behind (C3)', ()
     await request(app.getHttpServer()).post(`/api/invoices/generate?period=${PERIOD}`).set('Cookie', admin).expect(201);
     const [inv] = await db.select().from(invoices).where(eq(invoices.studentId, seed.studentA.id));
 
+    const key = randomUUID();
     await request(app.getHttpServer())
       .post('/api/payments')
       .set('Cookie', staff)
-      .set('Idempotency-Key', randomUUID())
+      .set('Idempotency-Key', key)
       .send({ invoiceId: inv.id, amount: '500', method: 'bkash' })
       .expect(500);
 
@@ -298,6 +337,7 @@ describe('Atomic payment: a failed ledger insert leaves nothing behind (C3)', ()
     expect(after).toMatchObject({ amountPaid: '0.00', status: 'unpaid' });
     expect(await db.select().from(payments)).toHaveLength(0);
     expect(await db.select().from(ledgerEntries).where(eq(ledgerEntries.type, 'payment'))).toHaveLength(0);
-    expect(await db.select().from(idempotencyKeys)).toHaveLength(0); // key freed for a retry
+    const redis = app.get(RedisService);
+    expect(await redis.client.exists(redis.key(`idem:payment:${seed.staffA.id}:${key}`))).toBe(0); // key freed for a retry
   });
 });

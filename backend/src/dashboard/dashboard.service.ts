@@ -1,9 +1,8 @@
-import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { Cache } from 'cache-manager';
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
+import { RedisService } from '../redis/redis.module';
 
 export interface DashboardTotals {
   scope: string;
@@ -15,14 +14,15 @@ export interface DashboardTotals {
   computedAt: string; // same value on a cache hit, so tests and the UI can see the cache
 }
 
-const TTL_MS = 10 * 60 * 1000;
-const key = (scope: string) => `dashboard:${scope}`;
+const TTL_SECONDS = 5 * 60;
+/** dashboard:A:2026-12 — the month is part of the key, so a new month never reads last month's totals. */
+const key = (scope: string, monthStart: string) =>
+  `dashboard:${scope}:${monthStart.slice(0, 7)}`;
 
 /**
- * Cache-aside with a 10 minute TTL. The payment service deletes the keys after its
- * transaction commits; deleting before commit lets a parallel reader cache the old
- * totals again. The cache lives in process memory, so it's only right with one API
- * instance (D-004).
+ * Cache-aside in Redis with a 5 minute TTL, shared by every API instance (D-033).
+ * Writers delete the keys after their transaction commits; deleting before commit
+ * lets a parallel reader cache the old totals again.
  */
 @Injectable()
 export class DashboardService {
@@ -30,7 +30,7 @@ export class DashboardService {
 
   constructor(
     @Inject(DB) private readonly db: Db,
-    @Inject(CACHE_MANAGER) private readonly cache: Cache,
+    private readonly cache: RedisService,
   ) {}
 
   async totals(
@@ -38,7 +38,9 @@ export class DashboardService {
     monthStart: string,
   ): Promise<DashboardTotals> {
     const scope = batch ?? 'all';
-    const cached = await this.cache.get<DashboardTotals>(key(scope));
+    const cached = await this.cache.getJson<DashboardTotals>(
+      key(scope, monthStart),
+    );
     if (cached) {
       this.logger.log(`dashboard ${scope}: cache HIT`);
       return cached;
@@ -80,7 +82,7 @@ export class DashboardService {
       overdueInvoices: r.overdue,
       computedAt: new Date().toISOString(),
     };
-    await this.cache.set(key(scope), totals, TTL_MS);
+    await this.cache.setJson(key(scope, monthStart), totals, TTL_SECONDS);
     return totals;
   }
 
@@ -136,15 +138,22 @@ export class DashboardService {
     };
   }
 
-  /** After a payment: the student's batch and the admin "all" view are stale. */
+  /** After a payment: the student's batch, the admin "all" view and the reports are stale. */
   async invalidate(batch: string) {
-    await Promise.all([this.cache.del(key(batch)), this.cache.del(key('all'))]);
-    this.logger.log(`dashboard cache deleted: ${key(batch)}, ${key('all')}`);
+    await Promise.all([
+      this.cache.delPattern(`dashboard:${batch}:*`),
+      this.cache.delPattern('dashboard:all:*'),
+      this.cache.delPattern('report:*'),
+    ]);
+    this.logger.log(`dashboard cache deleted for ${batch} and all`);
   }
 
-  /** After invoice generation (touches every batch). */
+  /** After invoice generation or an expense change (touches every batch). */
   async invalidateAll() {
-    await this.cache.clear();
-    this.logger.log('dashboard cache cleared');
+    await Promise.all([
+      this.cache.delPattern('dashboard:*'),
+      this.cache.delPattern('report:*'),
+    ]);
+    this.logger.log('dashboard and report caches cleared');
   }
 }

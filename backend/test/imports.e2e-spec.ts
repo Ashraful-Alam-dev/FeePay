@@ -67,15 +67,15 @@ describe('CSV import: API checks, worker, reconciliation (C4)', () => {
 
   it('rejects a fake CSV (binary content), a wrong header and a file over 5 MB', async () => {
     const png = newFileId();
-    memoryFiles.put(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]));
+    memoryFiles.place(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]));
     expect((await startImport(png).expect(400)).body.message).toMatch(/binary/);
 
     const wrong = newFileId();
-    memoryFiles.put(wrong, 'name,phone\nRafi,017');
+    memoryFiles.place(wrong, 'name,phone\nRafi,017');
     expect((await startImport(wrong).expect(400)).body.message).toMatch(/first line/);
 
     const big = newFileId();
-    memoryFiles.put(big, Buffer.alloc(5 * 1024 * 1024 + 1, 'a'));
+    memoryFiles.place(big, Buffer.alloc(5 * 1024 * 1024 + 1, 'a'));
     expect((await startImport(big).expect(400)).body.message).toMatch(/5 MB/);
 
     await startImport('../../etc/passwd').expect(400); // fileId must come from /imports/sign
@@ -89,7 +89,7 @@ describe('CSV import: API checks, worker, reconciliation (C4)', () => {
 
   it('202 at once; the worker saves good rows and lists bad rows; running it again changes nothing', async () => {
     const fileId = newFileId();
-    memoryFiles.put(fileId, GOOD_CSV);
+    memoryFiles.place(fileId, GOOD_CSV);
     const res = await startImport(fileId).expect(202);
     expect(res.body.status).toBe('queued');
 
@@ -115,7 +115,7 @@ describe('CSV import: API checks, worker, reconciliation (C4)', () => {
 
   it('queue wiped before the worker ran → worker start re-adds it and the import completes', async () => {
     const fileId = newFileId();
-    memoryFiles.put(fileId, GOOD_CSV);
+    memoryFiles.place(fileId, GOOD_CSV);
     const res = await startImport(fileId).expect(202);
     await resetQueues(app); // Redis lost the job; PostgreSQL still says "queued"
     const queue = app.get<Queue>(getQueueToken(IMPORTS_QUEUE));
@@ -153,7 +153,7 @@ describe('CSV import when Redis is down (C4)', () => {
     await seedBasics(db);
     const admin = await login(app, 'admin@test.local');
     const fileId = newFileId();
-    memoryFiles.put(fileId, GOOD_CSV);
+    memoryFiles.place(fileId, GOOD_CSV);
     await request(app.getHttpServer()).post('/api/imports').set('Cookie', admin).send({ fileId }).expect(503);
     const [row] = await db.select().from(importJobs);
     expect(row).toMatchObject({ status: 'failed', error: 'queue unavailable, please upload again' });

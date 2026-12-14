@@ -8,15 +8,15 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
-import { createHash } from 'node:crypto';
 import { actorName, AuditService, bdt } from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
 import { batchScope } from '../auth/auth.types';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
-import { idempotencyKeys, invoices, payments } from '../db/schema';
+import { invoices, payments } from '../db/schema';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { money, toMoneyString } from '../money/money';
+import { RedisService } from '../redis/redis.module';
 import { LedgerWriter } from './ledger.writer';
 
 const METHOD_NAMES = {
@@ -47,9 +47,11 @@ export class PaymentsService {
     private readonly ledger: LedgerWriter,
     private readonly dashboard: DashboardService,
     private readonly audit: AuditService,
+    private readonly redis: RedisService,
   ) {}
 
-  /** True when a payment with this transaction ID exists (the UNIQUE index still guards races). */
+  /** True when a payment with this transaction ID exists (the UNIQUE index still guards races).
+   *  One TrxID = one screenshot = one due, across every student (D-031). */
   async trxIdUsed(trxId: string): Promise<boolean> {
     const rows = await this.db
       .select({ id: payments.id })
@@ -60,13 +62,18 @@ export class PaymentsService {
   }
 
   /**
-   * Records a payment once per Idempotency-Key.
-   * 1. Claim the key with INSERT ... ON CONFLICT DO NOTHING, so only one request wins.
-   *    A finished key returns the stored response, one still running gets 409, and the
-   *    same key with a different body gets 422 (a client bug; we don't guess).
+   * Records a payment once per Idempotency-Key (D-033: keys live in Redis for 24 h).
+   * 1. Claim the key with SET NX, so only one request wins. A finished key returns the
+   *    stored response, one still running gets 409, the same key with another body 422.
+   *    If the worker died after COMMIT, the payment row itself (idempotency_key is
+   *    UNIQUE) answers instead.
    * 2. In one transaction: lock the invoice row, check the balance, write the payment,
-   *    invoice and ledger rows, and mark the key done.
-   * 3. Clear the dashboard cache only after COMMIT.
+   *    invoice and ledger rows.
+   * 3. Store the response and clear the caches only after COMMIT.
+   *
+   * One screenshot (TrxID) pays one due (D-031): if the transfer is larger than what is
+   * left on the invoice, the invoice is paid in full and the difference is saved as
+   * `extra_amount`, for the staff member to hand back to the guardian.
    */
   async record(
     user: AuthUser,
@@ -76,44 +83,32 @@ export class PaymentsService {
     const amount = money(input.amount);
     if (amount.lte(0))
       throw new BadRequestException('Amount must be greater than 0');
-    const requestHash = createHash('sha256')
-      .update(
-        JSON.stringify({
-          invoiceId: input.invoiceId,
-          amount: toMoneyString(amount),
-          method: input.method,
-          trxId: input.trxId ?? null,
-        }),
-      )
-      .digest('hex');
+    const fingerprint = {
+      invoiceId: input.invoiceId,
+      amount: toMoneyString(amount),
+      method: input.method,
+      trxId: input.trxId ?? null,
+    };
 
-    const claimed = await this.db
-      .insert(idempotencyKeys)
-      .values({ userId: user.id, key, requestHash })
-      .onConflictDoNothing()
-      .returning({ key: idempotencyKeys.key });
-
-    if (claimed.length === 0) {
-      const [existing] = await this.db
-        .select()
-        .from(idempotencyKeys)
-        .where(
-          and(
-            eq(idempotencyKeys.userId, user.id),
-            eq(idempotencyKeys.key, key),
-          ),
-        );
-      if (existing.requestHash !== requestHash) {
-        throw new UnprocessableEntityException(
-          'This Idempotency-Key was used with a different request',
-        );
-      }
-      if (existing.status === 'done') {
-        this.logger.log(
-          `payment key ${key}: already done, returning stored response`,
-        );
-        return existing.response as StoredResponse;
-      }
+    const claim = await this.redis.idemClaim(
+      'payment',
+      user.id,
+      key,
+      fingerprint,
+    );
+    if (claim.state === 'mismatch')
+      throw new UnprocessableEntityException(
+        'This Idempotency-Key was used with a different request',
+      );
+    if (claim.state === 'done') {
+      this.logger.log(
+        `payment key ${key}: already done, returning stored response`,
+      );
+      return claim.response;
+    }
+    if (claim.state === 'busy') {
+      const stored = await this.responseFromRow(user.id, key);
+      if (stored) return stored;
       throw new ConflictException(
         'A request with this Idempotency-Key is still in progress',
       );
@@ -149,13 +144,21 @@ export class PaymentsService {
         const remaining = money(inv.amount_due)
           .plus(money(inv.late_fee))
           .minus(money(inv.amount_paid));
+        // A transfer with a TrxID can't be split: it settles this due and the rest is
+        // refunded. Cash is counted at the desk, so taking too much is just refused.
+        let applied = amount;
+        let extra = money('0');
         if (amount.gt(remaining)) {
-          throw new BadRequestException(
-            `Amount exceeds the remaining balance (${toMoneyString(remaining)})`,
-          );
+          if (!input.trxId) {
+            throw new BadRequestException(
+              `Amount exceeds the remaining balance (${toMoneyString(remaining)})`,
+            );
+          }
+          applied = remaining;
+          extra = amount.minus(remaining);
         }
-        const newPaid = money(inv.amount_paid).plus(amount);
-        const newRemaining = remaining.minus(amount);
+        const newPaid = money(inv.amount_paid).plus(applied);
+        const newRemaining = remaining.minus(applied);
         // Overdue stays overdue until fully paid; otherwise the nightly job would add the fee again.
         const newStatus = newRemaining.isZero()
           ? 'paid'
@@ -167,7 +170,8 @@ export class PaymentsService {
           .insert(payments)
           .values({
             invoiceId: inv.id,
-            amount: toMoneyString(amount),
+            amount: toMoneyString(applied),
+            extraAmount: toMoneyString(extra),
             method: input.method,
             idempotencyKey: key,
             trxId: input.trxId ?? null,
@@ -183,47 +187,38 @@ export class PaymentsService {
           invoiceId: inv.id,
           paymentId: payment.id,
           type: 'payment',
-          amount: toMoneyString(amount.negated()),
+          amount: toMoneyString(applied.negated()),
           balanceAfter: toMoneyString(newRemaining),
         });
 
-        const response: StoredResponse = {
-          statusCode: 201,
-          body: {
-            payment: {
-              id: payment.id,
-              amount: payment.amount,
-              method: payment.method,
-              createdAt: payment.createdAt,
-            },
-            invoice: {
-              id: inv.id,
-              amountPaid: toMoneyString(newPaid),
-              remaining: toMoneyString(newRemaining),
-              status: newStatus,
-            },
+        const response = paymentResponse(
+          payment,
+          {
+            id: inv.id,
+            amountPaid: toMoneyString(newPaid),
+            remaining: toMoneyString(newRemaining),
+            status: newStatus,
           },
-        };
-        await tx
-          .update(idempotencyKeys)
-          .set({ status: 'done', response })
-          .where(
-            and(
-              eq(idempotencyKeys.userId, user.id),
-              eq(idempotencyKeys.key, key),
-            ),
-          );
+          actorName(user),
+        );
         const how = `${METHOD_NAMES[input.method]}${input.trxId ? `, TrxID ${input.trxId}` : ''}`;
         await this.audit.record(
           {
             actor: user,
             action: 'payment.recorded',
             targetId: payment.id,
+            entity: 'payment',
+            after: {
+              amount: payment.amount,
+              extraAmount: payment.extraAmount,
+              method: payment.method,
+              trxId: payment.trxId,
+            },
             message: `Payment of ${bdt(payment.amount)} (${how}) recorded for ${inv.student_code} (${inv.name}) by ${actorName(user)}. ${
               newRemaining.isZero()
                 ? 'Invoice is now fully paid.'
                 : `${bdt(toMoneyString(newRemaining))} still due.`
-            }`,
+            }${extra.gt(0) ? ` The transfer was ${bdt(toMoneyString(amount))}: refund the extra ${bdt(toMoneyString(extra))} to the guardian.` : ''}`,
           },
           tx,
         );
@@ -233,29 +228,104 @@ export class PaymentsService {
       this.logger.log(
         `payment ${input.amount} BDT on invoice ${input.invoiceId}: committed`,
       );
+      await this.redis.idemDone('payment', user.id, key, fingerprint, response);
       await this.dashboard.invalidate(batch); // after COMMIT, never before
       return response;
     } catch (err) {
       // Nothing was written; free the key so the client may retry with it.
-      await this.db
-        .delete(idempotencyKeys)
-        .where(
-          and(
-            eq(idempotencyKeys.userId, user.id),
-            eq(idempotencyKeys.key, key),
-          ),
-        );
+      await this.redis.idemAbort('payment', user.id, key);
       this.logger.warn(
         `payment on invoice ${input.invoiceId} failed: ${(err as Error).message}`,
       );
       if (isTrxIdTaken(err)) {
-        throw new ConflictException(
-          `Transaction ${input.trxId} was already used for a payment`,
-        );
+        throw new ConflictException(await this.trxIdMessage(input.trxId!));
       }
       throw err;
     }
   }
+
+  /** "Transaction X already paid INV for STU (Name) on 3 Dec." */
+  async trxIdMessage(trxId: string): Promise<string> {
+    const { rows } = await this.db.execute<{
+      student_code: string;
+      name: string;
+      created_at: Date;
+    }>(sql`
+      SELECT s.student_code, s.name, p.created_at
+      FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN students s ON s.id = i.student_id
+      WHERE p.trx_id = ${trxId}
+    `);
+    const r = rows[0];
+    if (!r) return `Transaction ${trxId} was already used for a payment`;
+    const day = new Date(r.created_at).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'Asia/Dhaka',
+    });
+    return `Transaction ${trxId} was already used: it paid ${r.student_code} (${r.name}) on ${day}. One screenshot pays one due.`;
+  }
+
+  /** Rebuilds the response from a committed payment (Redis lost the "done" marker). */
+  private async responseFromRow(
+    userId: string,
+    key: string,
+  ): Promise<StoredResponse | null> {
+    const [p] = await this.db
+      .select()
+      .from(payments)
+      .where(
+        and(eq(payments.idempotencyKey, key), eq(payments.recordedBy, userId)),
+      );
+    if (!p) return null;
+    const [inv] = await this.db
+      .select()
+      .from(invoices)
+      .where(eq(invoices.id, p.invoiceId));
+    const remaining = money(inv.amountDue)
+      .plus(money(inv.lateFee))
+      .minus(money(inv.amountPaid));
+    return paymentResponse(
+      p,
+      {
+        id: inv.id,
+        amountPaid: inv.amountPaid,
+        remaining: toMoneyString(remaining),
+        status: inv.status,
+      },
+      null,
+    );
+  }
+}
+
+function paymentResponse(
+  payment: typeof payments.$inferSelect,
+  invoice: {
+    id: string;
+    amountPaid: string;
+    remaining: string;
+    status: string;
+  },
+  by: string | null,
+): StoredResponse {
+  const extra = money(payment.extraAmount);
+  return {
+    statusCode: 201,
+    body: {
+      payment: {
+        id: payment.id,
+        amount: payment.amount,
+        extraAmount: payment.extraAmount,
+        method: payment.method,
+        trxId: payment.trxId,
+        createdAt: payment.createdAt,
+      },
+      invoice,
+      // Shown to staff as is: "Refund extra 10.00 BDT to the guardian (Staff A)".
+      refundNote: extra.gt(0)
+        ? `Refund extra ${bdt(payment.extraAmount)} to the guardian${by ? ` (${by})` : ''}.`
+        : null,
+    },
+  };
 }
 
 function isTrxIdTaken(err: unknown): boolean {

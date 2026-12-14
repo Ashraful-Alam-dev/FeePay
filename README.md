@@ -13,9 +13,14 @@ A small fee-collection app for an institute, built as a backend learning project
 - **Student page** (`/students/[id]`): invoices, ledger, payment form with an Idempotency-Key; a bKash/Nagad/bank screenshot only fills in the amount, method and TrxID, and staff submit the payment themselves. Only staff record payments; admins see a note instead of the form. Admins can make a student active or inactive.
 - **Admin only:** Dashboard (`/dashboard`), Staff performance (`/staff`, collection rate per staff and batch), Audit log (`/audit`).
 - **Staff home** (`/collect`, "My collections"): today's and this month's collections, batch rate and rank, and who still owes, with Call / Remind guardian / Collect. Staff record payments and add invoices; the admin oversees.
-- **Jobs** (`/jobs`): import progress (polled every 2 s) and scheduler run history.
-- **Worker**: CSV import (streamed, 500 rows per batch), monthly invoices, nightly late fees, daily reminders (a log line), all in Asia/Dhaka time and safe to run twice. Unfinished work is re-added from PostgreSQL on start.
-- **Tests**: 19 unit + 45 integration tests against real PostgreSQL (`neondb_test`) and Redis (test key prefix).
+- **Expenses** (`/expenses`): staff submit bills with up to 5 receipts; the admin approves, rejects or marks them paid; recurring bills are added each month. Soft delete only.
+- **Fee reminders** (`/reminders`): an outbox of SMS reminders (3 days before, on the due date, 7 days after), each sent once, retried 3 times, with a monthly quota. SMS is logged, not sent.
+- **Payroll** (`/payroll`, admin): employees (fixed, per class, per hour), a monthly sheet, "Run payroll" in the background with a payslip PDF each, and "Send payslips" by email through Brevo (now or scheduled).
+- **Finance reports** (`/reports`, admin): income vs expense, profit/loss, revenue per batch, defaulters; full CSV/PDF reports built in the background.
+- **Refunds and voids** (student page, admin): every change is audited with before/after values, shown in the audit log.
+- **Jobs** (`/jobs`): every background job with live progress (SSE, polling fallback), the queues in Redis (admin), the cron schedule with "Run now", and CSV imports. A bell shows finished jobs; failed ones can retry only their failed items.
+- **Worker**: CSV import, monthly invoices (1st, 06:00), late fees (01:00), fee reminders (08:00), recurring bills and a payroll draft (1st), bills-due-soon alerts (09:00), weekly cleanup (Sunday 03:00). All times are Asia/Dhaka. Each cron run takes a Redis lock and is safe to run twice.
+- **Tests**: unit tests (including the payroll calculation) and integration tests against real PostgreSQL (`neondb_test`) and Redis (test key prefix), covering idempotency, job retries, payroll, reminders, expenses, refunds and reports.
 
 ## Stack
 Next.js 16 (`cacheComponents`) · shadcn-table · NestJS 12 · PostgreSQL (Neon) + Drizzle · BullMQ on Redis Cloud · Cloudinary · Jest.
@@ -25,7 +30,7 @@ Only Node.js is installed locally; everything else is hosted.
 Needs Node.js 22+.
 
 1. Env files, one per app (never commit the real ones):
-   - `backend/.env.example` → `backend/.env`: all secrets (database, Redis, JWT, Cloudinary, seed passwords). Used by the API and the worker.
+   - `backend/.env.example` → `backend/.env`: all secrets (database, Redis, JWT, Cloudinary, seed passwords, and optionally `BREVO_API_KEY` + `MAIL_FROM_EMAIL` for payslip emails). Used by the API and the worker.
    - `frontend/.env.example` → `frontend/.env.local`: only `API_URL` (server-side; the browser calls `/api/*` on the web app, which proxies it).
 2. Database, once: `cd backend`, `npm install`, `npm run db:migrate`, `npm run db:seed` (logins: `admin@feepay.com`, and `staff.a@`, `staff.b@`, `staff.c@feepay.com` for batches A, B and C, passwords from `backend/.env`. The seed also writes three months of invoices and payments with a different pay rate per batch, but only into an empty invoices table; `npm run db:seed -- --fresh` empties the dev database first).
 3. Three terminals:

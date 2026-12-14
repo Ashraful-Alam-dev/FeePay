@@ -77,6 +77,37 @@ export class Env {
 
   @IsIn(['Asia/Dhaka'])
   APP_TIMEZONE: string;
+
+  // Fee reminders (D-037): the provider's monthly cap; reminders past it wait for next month.
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  REMINDER_MONTHLY_LIMIT?: number;
+
+  // 0-1: share of fake SMS sends that fail, to try the retries. 0 in normal use.
+  @IsOptional()
+  @Min(0)
+  @Max(1)
+  SMS_FAKE_FAIL_RATE?: number;
+
+  // Payslip email (Brevo, D-038). Without a key, payslip emails fail with a clear message.
+  @IsOptional()
+  @IsString()
+  BREVO_API_KEY?: string;
+
+  @IsOptional()
+  @IsString()
+  MAIL_FROM_EMAIL?: string;
+
+  @IsOptional()
+  @IsString()
+  MAIL_FROM_NAME?: string;
+
+  // Payslip emails per minute (Brevo's free plan allows 300 a day).
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  EMAIL_PER_MINUTE?: number;
 }
 
 /** Used by ConfigModule.forRoot({ validate }). Throws one error listing every problem. */

@@ -1,12 +1,15 @@
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { Suspense } from "react";
+import { JobsProvider } from "@/components/jobs/jobs-provider";
+import { NotificationBell } from "@/components/jobs/notification-bell";
 import { personName } from "@/lib/format";
 import { currentUser } from "@/lib/session";
 import { AppSidebar, NavSkeleton, RoleNav, UserBadge } from "./app-sidebar";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
+    <JobsProvider>
     <SidebarProvider>
       <AppSidebar
         nav={
@@ -25,10 +28,14 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
           <SidebarTrigger />
           <Separator orientation="vertical" className="h-5" />
           <span className="text-sm text-muted-foreground">FeePay</span>
+          <div className="ml-auto flex items-center gap-1">
+            <NotificationBell />
+          </div>
         </header>
         <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-3 sm:p-4 md:p-6">{children}</main>
       </SidebarInset>
     </SidebarProvider>
+    </JobsProvider>
   );
 }
 

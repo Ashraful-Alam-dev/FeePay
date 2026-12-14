@@ -228,3 +228,40 @@ Status is **Accepted** (you approved) or **Proposed** (waiting for your yes).
 ## D-030: OCR reads phone screenshots after upscaling (2026-12-11)
 **Problem:** a real bKash screenshot (376 px wide) read nothing: Tesseract misread small text ("CLQ2HMI3MU" → "CLQ2HMIBMU", "৳310.00" → "31000"), and the parser expected each value right after its label, but bKash puts labels and values in two columns.
 **Decision:** `sharp` scales the image to ~1200 px wide, grayscale, normalized, lightly sharpened, before OCR. The parser reads two-column layouts (value on the row under its label), needs a TrxID to have both letters and digits (so a phone number never matches), and for "Total ৳310.00 / ৳300.00 + ৳10.00" takes **300.00**, the amount sent (the 10.00 is the bKash charge, which the institute doesn't receive). If ৳ was read as a digit ("5300.00"), the total decides which reading adds up. Staff still check every value before submitting (D-026).
+
+## D-031: One TrxID pays one due; extra money is refunded (2026-12-13) · Accepted (owner's request)
+**Problem:** the same bKash/Nagad transaction ID could be entered for several students, so one screenshot paid many dues.
+**Decision:** `payments.trx_id` is UNIQUE across all students. A second use gets a 409 that names the student and date it already paid. If a TrxID screenshot shows more than the due, the due is settled in full, `extra_amount` stores the rest, and staff see "Refund extra X BDT to the guardian (Staff A)". Cash can't overpay: it is refused.
+
+## D-032: One pattern for every long task: a `jobs` row plus a queue (2026-12-13)
+**Decision:** a button or cron creates a `jobs` row (with `job_items` per person/row) and returns its id at once. A BullMQ worker does the work and updates progress ("12 of 40 payslips"). The browser follows it through SSE (`GET /api/jobs/events`, Redis pub/sub), with 2 s polling as the fallback. When a job ends a notification goes to the bell. "Retry failed items" resets only the failed items, through a per-type retry handler. One trigger button stays disabled while a job of its type is running.
+
+## D-033: Redis for cache, locks, rate limits and idempotency (2026-12-13)
+**Decision:** all queues share one Redis connection per process (the Redis Cloud free plan has a connection limit). Under the `app:` key prefix:
+- Dashboard and report summaries are cached for 5 minutes, keyed by month (`dashboard:all:2026-12`, `report:summary:2026-12`), and cleared after any payment, refund, expense or payroll change.
+- Cron runs take a 10-minute lock (`cron:<jobId>`), so two API instances add a job only once.
+- Fixed-window rate limits apply to login, payments and SMS/email sending.
+- Idempotency keys (24 h) protect payments, refunds, payroll runs and payslip sending. The `idempotency_keys` table is dropped; a payment also falls back to its UNIQUE `idempotency_key` column.
+
+## D-034: Cursor pagination for the new lists (2026-12-13)
+**Decision:** expenses, reminders and jobs use keyset pagination: the cursor is base64url of the last row's (sort value, id). It stays fast and never shows duplicates when rows are added in between. The old student list keeps page numbers.
+
+## D-035: Expenses with receipts; soft delete only (2026-12-13)
+**Decision:** staff submit expenses (pending). The admin approves, rejects (with a reason) or marks them paid. Each expense takes up to 5 receipts (PDF/PNG/JPG/WEBP, 5 MB each, checked by magic bytes), stored in Cloudinary and never in the database. Recurring bills (rent, internet…) are added on the 1st, already approved, once per bill per month (UNIQUE bill + period). Financial rows are never deleted, only marked deleted, and they can be restored. Every status change is audited with before/after.
+
+## D-036: Finance reports: cached summary, files built in the background (2026-12-13)
+**Decision:** income = payments (not voided) − refunds. Costs = paid bills + net salaries of sent payroll runs. Profit = income − costs. The summary (6-month trend, batch revenue, bills by category, defaulters) is cached for 5 minutes. Full reports (income vs expense, batch revenue, defaulters) are built as CSV or PDF by a job on the `work` queue, stored in Cloudinary (`feepay-reports`, deleted after 7 days) and downloaded from the job.
+
+## D-037: Fee reminders: a logged outbox, sent once (2026-12-13) · Accepted (owner's request)
+**Decision:** every day at 08:00 the planner queues reminders 3 days before the due date, on the due date, and 7 days after. Windows let a missed day catch up. Each reminder is a `fee_reminders` row with a UNIQUE dedupe key (invoice + kind), so it is never sent twice. Each is a queue job with 3 attempts and exponential backoff, at most 30 a minute, plus a monthly quota (REMINDER_MONTHLY_LIMIT, default 300; over it the job waits for next month). SMS is faked (logged) for now.
+
+## D-038: Payroll: one run per month, payslip PDFs, emails through Brevo (2026-12-13) · Accepted (owner's request)
+**Decision:**
+- The admin manages employees: fixed monthly, per class or per hour. Salary changes are audited with before/after.
+- Each month has one `payroll_runs` row (UNIQUE period). The 1st-of-month cron opens it as a draft with a sheet row per active employee. The admin enters classes, hours, bonus, advance and deduction.
+- "Run payroll" returns a job at once. The worker calculates each payslip with Decimal math: base = rate × units, gross = base + bonus, net = gross − advance − deduction, never below 0. It upserts the payslip (UNIQUE run + employee) and renders its PDF. A second run updates the payslips and never duplicates them.
+- "Send payslips" (after a confirm, optionally scheduled for later) queues one email job per payslip: Brevo API, 3 tries, EMAIL_PER_MINUTE limit. A payslip already emailed is skipped. The month is then locked.
+- The Brevo key lives only in env (BREVO_API_KEY, MAIL_FROM_EMAIL). Without it, sends fail clearly with no retries.
+
+## D-039: Payment corrections: refunds and voids, never edits (2026-12-13)
+**Decision:** only the admin corrects payments. A refund (part or all of a payment) adds a `refunds` row and a `refund` ledger row (+, owed again), and lowers the invoice's paid amount. A void marks a wrong payment voided (kept, not deleted), reverses it with a `void` ledger row and frees its TrxID so staff can enter the right payment. A partly refunded payment can't be voided. Both run in one transaction with the payment and invoice rows locked, and are audited with before/after. Refunds need an Idempotency-Key.

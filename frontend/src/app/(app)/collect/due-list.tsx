@@ -79,7 +79,7 @@ function DueRow({ s }: { s: DueStudent }) {
       const r = await remindGuardian(s.id);
       if (r.ok) {
         setReminded(true);
-        toast.success(`${s.name}: reminder sent`, { description: r.message });
+        toast.success(`${s.name}: reminder queued`, { description: r.message });
         router.refresh();
       } else {
         if (/already/i.test(r.message)) setReminded(true);

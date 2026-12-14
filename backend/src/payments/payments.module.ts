@@ -3,9 +3,12 @@ import {
   ConflictException,
   Body,
   Controller,
+  Get,
   Headers,
   HttpCode,
   Module,
+  Param,
+  ParseUUIDPipe,
   Post,
   Res,
   UnprocessableEntityException,
@@ -13,11 +16,21 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { IsIn, IsOptional, IsUUID, Matches } from 'class-validator';
+import {
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+} from 'class-validator';
 import type { Response } from 'express';
 import type { AuthUser } from '../auth/auth.types';
 import { CurrentUser, Roles } from '../auth/auth.types';
 import { DashboardModule } from '../dashboard/dashboard.module';
+import { idempotent } from '../common/idempotency';
+import { RedisService } from '../redis/redis.module';
+import { PaymentCorrectionsService } from './corrections.service';
 import { LedgerWriter } from './ledger.writer';
 import { PaymentsService } from './payments.service';
 import { ProofReader } from './proof.reader';
@@ -36,7 +49,8 @@ class CreatePaymentDto {
   @IsIn(['cash', 'bkash', 'nagad', 'bank'])
   method: 'cash' | 'bkash' | 'nagad' | 'bank';
 
-  // From a bKash/Nagad/bank receipt. UNIQUE in the table, so one transaction pays once.
+  // From a bKash/Nagad/bank receipt. UNIQUE in the table: one screenshot pays one due
+  // (D-031). More than the due is accepted; the difference is marked for refund.
   @IsOptional()
   @Matches(/^[A-Z0-9]{8,20}$/, {
     message: 'Transaction ID must be 8-20 capital letters or digits',
@@ -74,9 +88,7 @@ class PaymentsController {
       );
     }
     if (read.trxId && (await this.payments.trxIdUsed(read.trxId))) {
-      throw new ConflictException(
-        `Transaction ${read.trxId} was already used for a payment`,
-      );
+      throw new ConflictException(await this.payments.trxIdMessage(read.trxId));
     }
     return { trxId: read.trxId, amount: read.amount, method: read.method };
   }
@@ -104,9 +116,71 @@ class PaymentsController {
   }
 }
 
+class RefundDto {
+  @Matches(/^\d{1,10}(\.\d{1,2})?$/, {
+    message: 'amount must be like "500" or "500.50"',
+  })
+  amount: string;
+  @IsIn(['cash', 'bkash', 'nagad', 'bank'])
+  method: 'cash' | 'bkash' | 'nagad' | 'bank';
+  @IsString()
+  @Length(3, 300)
+  reason: string;
+}
+
+class VoidDto {
+  @IsString()
+  @Length(3, 300)
+  reason: string;
+}
+
+// Refunds and voids are the admin's (D-039); staff only take money.
+@Roles('admin')
+@Controller()
+class PaymentCorrectionsController {
+  constructor(
+    private readonly corrections: PaymentCorrectionsService,
+    private readonly redis: RedisService,
+  ) {}
+
+  @Roles('admin', 'staff')
+  @Get('students/:id/payments')
+  list(@Param('id', ParseUUIDPipe) id: string) {
+    return this.corrections.forStudent(id);
+  }
+
+  /** Needs an Idempotency-Key: a double click must not refund twice. */
+  @Post('payments/:id/refund')
+  refund(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: RefundDto,
+  ) {
+    return idempotent(this.redis, 'refund', user, key, { id, ...dto }, () =>
+      this.corrections.refund(user, id, dto),
+    );
+  }
+
+  @Post('payments/:id/void')
+  @HttpCode(200)
+  void(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VoidDto,
+  ) {
+    return this.corrections.void(user, id, dto.reason);
+  }
+}
+
 @Module({
   imports: [DashboardModule],
-  controllers: [PaymentsController],
-  providers: [PaymentsService, LedgerWriter, ProofReader],
+  controllers: [PaymentsController, PaymentCorrectionsController],
+  providers: [
+    PaymentsService,
+    PaymentCorrectionsService,
+    LedgerWriter,
+    ProofReader,
+  ],
 })
 export class PaymentsModule {}

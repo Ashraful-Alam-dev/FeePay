@@ -18,7 +18,8 @@ import { CurrentUser, Roles } from '../auth/auth.types';
 import { dhakaMonthStart, dhakaToday } from '../common/dates';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
-import { ReminderSender } from '../scheduler/reminder.sender';
+import { RemindersModule } from '../reminders/reminders.module';
+import { FeeRemindersService } from '../reminders/fee-reminders.service';
 
 export interface StaffPerformance {
   id: string;
@@ -131,8 +132,7 @@ export class MyDayService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly staff: StaffService,
-    private readonly sender: ReminderSender,
-    private readonly audit: AuditService,
+    private readonly reminders: FeeRemindersService,
   ) {}
 
   async summary(user: AuthUser) {
@@ -177,8 +177,9 @@ export class MyDayService {
         count(*)::int AS open_invoices,
         count(*) FILTER (WHERE i.status = 'overdue')::int AS overdue_invoices,
         to_char(min(i.due_date), 'YYYY-MM-DD') AS oldest_due_date,
-        EXISTS (SELECT 1 FROM reminders_log r JOIN invoices i2 ON i2.id = r.invoice_id
-                WHERE i2.student_id = s.id AND r.sent_on = ${today}::date) AS reminded_today
+        EXISTS (SELECT 1 FROM fee_reminders r WHERE r.student_id = s.id
+                AND (r.created_at AT TIME ZONE 'Asia/Dhaka')::date = ${today}::date
+                AND r.status <> 'failed') AS reminded_today
       FROM students s JOIN invoices i ON i.student_id = s.id
       WHERE s.batch = ${user.batch} AND i.status <> 'paid'
       GROUP BY s.id
@@ -216,62 +217,11 @@ export class MyDayService {
   }
 
   /**
-   * Sends the guardian one reminder for everything overdue, at most once a day per
-   * student: reminders_log is UNIQUE (invoice, day), the same table the nightly job uses.
+   * Queues one reminder to the guardian for everything overdue, at most once a day per
+   * student. It goes through the fee reminder outbox and queue like the daily ones (D-037).
    */
-  async remind(user: AuthUser, studentId: string) {
-    const today = dhakaToday();
-    return this.db.transaction(async (tx) => {
-      const { rows } = await tx.execute<{
-        id: string;
-        name: string;
-        student_code: string;
-        guardian_phone: string;
-        invoice_id: string | null;
-        balance: string | null;
-      }>(sql`
-        SELECT s.id, s.name, s.student_code, s.guardian_phone, i.id AS invoice_id,
-          (i.amount_due + i.late_fee - i.amount_paid)::numeric(12,2)::text AS balance
-        FROM students s
-        LEFT JOIN invoices i ON i.student_id = s.id AND i.status = 'overdue'
-        WHERE s.id = ${studentId} AND s.batch = ${user.batch}
-      `);
-      if (rows.length === 0) throw new NotFoundException('Student not found');
-      const overdue = rows.filter((r) => r.invoice_id);
-      if (overdue.length === 0)
-        throw new ConflictException('Nothing is overdue for this student');
-      const inserted = await tx.execute(sql`
-        INSERT INTO reminders_log (invoice_id, sent_on)
-        SELECT unnest(${`{${overdue.map((r) => r.invoice_id).join(',')}}`}::uuid[]), ${today}::date
-        ON CONFLICT DO NOTHING
-      `);
-      if ((inserted.rowCount ?? 0) === 0)
-        throw new ConflictException(
-          'This guardian already got a reminder today',
-        );
-      const s = rows[0];
-      const total = overdue
-        .reduce((t, r) => t + Math.round(Number(r.balance) * 100), 0)
-        .toString()
-        .padStart(3, '0');
-      const balance = `${total.slice(0, -2)}.${total.slice(-2)}`;
-      await this.sender.send({
-        invoiceId: overdue.map((r) => r.invoice_id).join(','),
-        guardianPhone: s.guardian_phone,
-        studentName: s.name,
-        balance,
-      });
-      await this.audit.record(
-        {
-          actor: user,
-          action: 'reminder.sent',
-          targetId: s.id,
-          message: `${actorName(user)} sent ${s.student_code} (${s.name})'s guardian a reminder for ${bdt(balance)} overdue`,
-        },
-        tx,
-      );
-      return { sentTo: s.guardian_phone, balance };
-    });
+  remind(user: AuthUser, studentId: string) {
+    return this.reminders.manual(user, studentId);
   }
 }
 
@@ -307,7 +257,8 @@ class StaffController {
 }
 
 @Module({
+  imports: [RemindersModule],
   controllers: [StaffController],
-  providers: [StaffService, MyDayService, ReminderSender],
+  providers: [StaffService, MyDayService],
 })
 export class StaffModule {}

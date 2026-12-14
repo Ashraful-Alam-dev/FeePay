@@ -17,14 +17,16 @@ const METHODS = [
   ["bank", "Bank"],
 ] as const;
 
-/** remaining = due + late fee − paid, in paisa (integers), never floats. */
+/** "1500.5" → 150050n paisa (integers), never floats. */
+const paisa = (s: string) => {
+  const [a, b = ""] = s.split(".");
+  return BigInt(a || "0") * BigInt(100) + BigInt((b + "00").slice(0, 2));
+};
+const taka = (r: bigint) => `${r / BigInt(100)}.${(r % BigInt(100)).toString().padStart(2, "0")}`;
+
+/** remaining = due + late fee − paid. */
 function remaining(i: Invoice): string {
-  const p = (s: string) => {
-    const [a, b = ""] = s.split(".");
-    return BigInt(a) * BigInt(100) + BigInt((b + "00").slice(0, 2));
-  };
-  const r = p(i.amountDue) + p(i.lateFee) - p(i.amountPaid);
-  return `${r / BigInt(100)}.${(r % BigInt(100)).toString().padStart(2, "0")}`;
+  return taka(paisa(i.amountDue) + paisa(i.lateFee) - paisa(i.amountPaid));
 }
 
 /**
@@ -42,6 +44,7 @@ export function PaymentForm({ studentId, invoices }: { studentId: string; invoic
   const [trxId, setTrxId] = useState("");
   const [state, setState] = useState<PaymentState | null>(null);
   const [scan, setScan] = useState<{ ok: boolean; message: string } | null>(null);
+  const [refund, setRefund] = useState<string | null>(null);
   const [sending, startTransition] = useTransition();
   const [reading, startReading] = useTransition();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -51,9 +54,16 @@ export function PaymentForm({ studentId, invoices }: { studentId: string; invoic
   const selected = invoices.find((i) => i.id === invoiceId) ?? invoices[0];
   const changed = (fn: () => void) => () => {
     fn();
+    setRefund(null);
     setKey(crypto.randomUUID()); // a different payment gets a new key
     setState(null);
   };
+
+  // One screenshot pays one due: a bigger transfer settles this invoice and the rest is
+  // handed back to the guardian (the API records it as the payment's extra amount).
+  const validAmount = /^\d{1,10}(\.\d{1,2})?$/.test(amount);
+  const over = validAmount ? paisa(amount) - paisa(remaining(selected)) : BigInt(0);
+  const hasTrx = method !== "cash" && trxId.trim().length > 0;
 
   function fillFromScreenshot(file: File | undefined) {
     if (!file) return;
@@ -98,6 +108,10 @@ export function PaymentForm({ studentId, invoices }: { studentId: string; invoic
       setState(result);
       if (result.ok) toast.success(result.message);
       else toast.error(result.message);
+      if (result.ok && result.refund) {
+        setRefund(result.refund);
+        toast.warning(result.refund, { duration: 15_000 });
+      }
       if (result.ok) {
         setAmount("");
         setTrxId("");
@@ -170,13 +184,28 @@ export function PaymentForm({ studentId, invoices }: { studentId: string; invoic
             value={trxId}
             onChange={(e) => changed(() => setTrxId(e.target.value.trim().toUpperCase()))()}
           />
-          <p className="text-xs text-muted-foreground">A transaction ID can pay only once.</p>
+          <p className="text-xs text-muted-foreground">One screenshot pays one due: a TrxID can be used only once, for any student.</p>
         </div>
       )}
-      <Button type="submit" disabled={sending || reading || !amount}>
+      {over > BigInt(0) && (
+        hasTrx ? (
+          <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900">
+            The transfer is {bdt(taka(over))} more than this due. Recording it pays the invoice in full;
+            refund the extra {bdt(taka(over))} to the guardian.
+          </p>
+        ) : (
+          <p className="text-sm text-destructive">More than the {bdt(remaining(selected))} still due. Cash can&apos;t be more than the due.</p>
+        )
+      )}
+      <Button type="submit" disabled={sending || reading || !amount || (over > BigInt(0) && !hasTrx)}>
         {sending ? "Saving…" : state && !state.ok && state.retryable ? "Retry payment" : "Record payment"}
       </Button>
       {state && !state.ok && <p role="status" className="text-sm text-destructive">{state.message}</p>}
+      {refund && (
+        <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-sm font-medium text-amber-900">
+          {refund}
+        </p>
+      )}
     </form>
   );
 }

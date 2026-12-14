@@ -1,7 +1,7 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { api } from "./api";
-import type { Charts, Dashboard, Invoice, LedgerEntry, StudentDetail } from "./types";
+import type { Charts, Dashboard, Invoice, LedgerEntry, StudentDetail, StudentPayment } from "./types";
 
 /*
  * Page cache (D-018). The token is a function argument, so it's part of the cache key:
@@ -27,13 +27,15 @@ export async function getStudentDetail(token: string, id: string) {
   "use cache";
   cacheTag(`student:${id}`);
   cacheLife("minutes");
-  const [student, invoices, ledger] = await Promise.all([
+  const [student, invoices, ledger, payments] = await Promise.all([
     api<StudentDetail>(`/students/${id}`, token),
     api<Invoice[]>(`/students/${id}/invoices`, token),
     api<LedgerEntry[]>(`/students/${id}/ledger`, token),
+    api<StudentPayment[]>(`/students/${id}/payments`, token),
   ]);
   if (!student.ok) return student;
   if (!invoices.ok) return invoices;
   if (!ledger.ok) return ledger;
-  return { ok: true as const, data: { student: student.data, invoices: invoices.data, ledger: ledger.data } };
+  if (!payments.ok) return payments;
+  return { ok: true as const, data: { student: student.data, invoices: invoices.data, ledger: ledger.data, payments: payments.data } };
 }

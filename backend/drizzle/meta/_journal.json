@@ -36,6 +36,48 @@
       "when": 1796959147448,
       "tag": "0004_audit_log",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797158862309,
+      "tag": "0005_foundation_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797158869580,
+      "tag": "0006_drop_idempotency_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797159852406,
+      "tag": "0007_expenses",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797160794165,
+      "tag": "0008_fee_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797162904336,
+      "tag": "0009_payroll",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797163221016,
+      "tag": "0010_refunds_void",
+      "breakpoints": true
     }
   ]
 }

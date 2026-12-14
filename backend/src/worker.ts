@@ -13,7 +13,7 @@ async function bootstrap() {
   const app = await NestFactory.createApplicationContext(WorkerModule);
   app.enableShutdownHooks();
   Logger.log(
-    'Worker started (queues: imports, scheduled; cron in Asia/Dhaka)',
+    'Worker started (queues: imports, scheduled, reminders, work, email; cron in Asia/Dhaka)',
     'Worker',
   );
 }

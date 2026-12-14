@@ -23,7 +23,6 @@ import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import { jobRuns } from '../db/schema';
 import { registerQueues, SCHEDULED_QUEUE } from '../queue/queue.config';
 import { JOB_BUILDERS } from '../scheduler/scheduled-jobs';
-import { CloudinaryFileStore, FileStore } from './file-store';
 import { ImportsService } from './imports.service';
 
 class CreateImportDto {
@@ -107,9 +106,6 @@ class ImportsController {
 @Module({
   imports: [registerQueues()],
   controllers: [ImportsController],
-  providers: [
-    ImportsService,
-    { provide: FileStore, useClass: CloudinaryFileStore },
-  ],
+  providers: [ImportsService],
 })
 export class ImportsModule {}

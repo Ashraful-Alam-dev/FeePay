@@ -7,7 +7,7 @@ import type { ST_TableOptions } from "@/components/ui/shadcn-table";
 import { Badge } from "@/components/ui/badge";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { dateTime } from "@/lib/format";
-import type { AuditPage, AuditRow } from "@/lib/types";
+import { AUDIT_ENTITIES, type AuditPage, type AuditRow } from "@/lib/types";
 
 // Columns default to an equal 180px, which left the message as narrow as the badge.
 // Short columns get fixed widths (grow: 0); the message takes the rest of the row and
@@ -38,7 +38,9 @@ const columns: ST_ColumnDef<AuditRow>[] = [
     grow: 0,
     Cell: ({ row }) =>
       row.original.outcome === "success" ? (
-        <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">Done</Badge>
+        <Badge variant="secondary" className="bg-emerald-50 text-emerald-700">
+          Done
+        </Badge>
       ) : (
         <Badge variant="destructive">Failed</Badge>
       ),
@@ -49,15 +51,43 @@ const columns: ST_ColumnDef<AuditRow>[] = [
     size: 520,
     minSize: 320,
     Cell: ({ row }) => (
-      <span className="line-clamp-2 whitespace-normal leading-snug" title={row.original.message}>
-        {row.original.message}
-      </span>
+      <div className="flex flex-col gap-1">
+        <span className="line-clamp-2 whitespace-normal leading-snug" title={row.original.message}>
+          {row.original.message}
+        </span>
+        <Changes before={row.original.before} after={row.original.after} />
+      </div>
     ),
   },
 ];
 
+const show = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
+const label = (k: string) => k.replace(/([A-Z])/g, " $1").toLowerCase();
+
+/** Before → after for each changed field (salary, expense status, payment...). */
+function Changes({ before, after }: { before: AuditRow["before"]; after: AuditRow["after"] }) {
+  const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])];
+  if (!keys.length) return null;
+  return (
+    <ul className="flex flex-wrap gap-1">
+      {keys.slice(0, 6).map((k) => (
+        <li key={k} className="rounded bg-muted px-1.5 py-0.5 text-xs whitespace-nowrap">
+          <span className="text-muted-foreground">{label(k)}: </span>
+          {before && k in before && (
+            <>
+              <span className="text-red-700 line-through decoration-red-300">{show(before[k])}</span>
+              {" → "}
+            </>
+          )}
+          <span className="font-medium text-emerald-700">{after && k in after ? show(after[k]) : "removed"}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Same pattern as the student list: page, search and filter live in the URL, the API does the work. */
-export function AuditTable({ page, q, outcome }: { page: AuditPage; q: string; outcome: string }) {
+export function AuditTable({ page, q, outcome, entity }: { page: AuditPage; q: string; outcome: string; entity: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -86,7 +116,12 @@ export function AuditTable({ page, q, outcome }: { page: AuditPage; q: string; o
     enableGlobalFilter: true,
     positionGlobalFilter: "left",
     initialState: { showGlobalFilter: true },
-    state: { pagination, globalFilter: q, isLoading: pending, showProgressBars: pending },
+    state: {
+      pagination,
+      globalFilter: q,
+      isLoading: pending,
+      showProgressBars: pending,
+    },
     onPaginationChange: (updater: unknown) => {
       const n = typeof updater === "function" ? (updater as (p: typeof pagination) => typeof pagination)(pagination) : (updater as typeof pagination);
       go({ page: String(n.pageIndex + 1), pageSize: String(n.pageSize) });
@@ -96,18 +131,25 @@ export function AuditTable({ page, q, outcome }: { page: AuditPage; q: string; o
       if (text !== q) go({ q: text, page: "1" });
     },
     renderTopToolbarCustomActions: () => (
-      <NativeSelect
-        size="sm"
-        aria-label="Show"
-        value={outcome}
-        onChange={(e) => go({ outcome: e.target.value, page: "1" })}
-      >
-        <NativeSelectOption value="">Everything</NativeSelectOption>
-        <NativeSelectOption value="success">Only done</NativeSelectOption>
-        <NativeSelectOption value="failed">Only failed</NativeSelectOption>
-      </NativeSelect>
+      <div className="flex flex-wrap gap-2">
+        <NativeSelect size="sm" aria-label="Kind of record" value={entity} onChange={(e) => go({ entity: e.target.value, page: "1" })}>
+          <NativeSelectOption value="">All records</NativeSelectOption>
+          {Object.entries(AUDIT_ENTITIES).map(([v, l]) => (
+            <NativeSelectOption key={v} value={v}>
+              {l}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        <NativeSelect size="sm" aria-label="Show" value={outcome} onChange={(e) => go({ outcome: e.target.value, page: "1" })}>
+          <NativeSelectOption value="">Everything</NativeSelectOption>
+          <NativeSelectOption value="success">Only done</NativeSelectOption>
+          <NativeSelectOption value="failed">Only failed</NativeSelectOption>
+        </NativeSelect>
+      </div>
     ),
-    localization: { noRecordsToDisplay: q || outcome ? "Nothing matches this search." : "Nothing has happened yet." },
+    localization: {
+      noRecordsToDisplay: q || outcome || entity ? "Nothing matches this search." : "Nothing has happened yet.",
+    },
   } as unknown as ST_TableOptions<AuditRow>);
 
   return <ShadcnTable table={table} />;
