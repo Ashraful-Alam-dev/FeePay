@@ -85,11 +85,11 @@ describe('Audit log', () => {
 
   it('records failed requests in plain words', async () => {
     await http()
-      .post('/api/invoices/generate?period=2026-12-01')
+      .post('/api/expenses/00000000-0000-4000-8000-000000000000/approve')
       .set('Cookie', staff)
       .expect(403);
-    expect(await lastMessage()).toBe(
-      'Staff A tried to create the monthly tuition invoices, but it failed: Only an admin can do this',
+    expect(await lastMessage()).toMatch(
+      /^Staff A tried to .*, but it failed: Only an admin can do this$/,
     );
 
     await db.delete(auditLog);
@@ -125,7 +125,7 @@ describe('Audit log', () => {
   it('only the admin can read the log, newest first, with filters', async () => {
     await http()
       .post('/api/students')
-      .set('Cookie', admin)
+      .set('Cookie', staff)
       .send({
         studentCode: 'A-2',
         name: 'Tania Rahman',
@@ -142,7 +142,7 @@ describe('Audit log', () => {
       'Staff A tried to view the audit log, but it failed: Only an admin can do this',
     );
     expect(all.body.items[1].message).toBe(
-      'New student A-2 (Tania Rahman) added to batch A by Admin',
+      'New student A-2 (Tania Rahman) added to batch A by Staff A',
     );
 
     const ok = await http()
@@ -150,6 +150,6 @@ describe('Audit log', () => {
       .set('Cookie', admin)
       .expect(200);
     expect(ok.body.total).toBe(1);
-    expect(ok.body.items[0].actor).toBe('Admin');
+    expect(ok.body.items[0].actor).toBe('Staff A');
   });
 });

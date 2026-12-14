@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { currentRole } from "@/lib/session";
 import { SectionBoundary } from "@/components/section-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, requireToken, unwrap } from "@/lib/api";
@@ -11,7 +12,9 @@ export default function StudentsPage({ searchParams }: PageProps<"/students">) {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold">Students</h1>
-        <p className="text-sm text-muted-foreground">Search, open a student to add invoices or record payments.</p>
+        <Suspense fallback={<p className="text-sm text-muted-foreground">Student accounts and their fee records.</p>}>
+          <StudentsIntro />
+        </Suspense>
       </div>
       <SectionBoundary title="Student list">
         <Suspense fallback={<Skeleton className="h-96 w-full" />}>
@@ -19,6 +22,18 @@ export default function StudentsPage({ searchParams }: PageProps<"/students">) {
         </Suspense>
       </SectionBoundary>
     </div>
+  );
+}
+
+/** Staff manage their batch; the admin has a read-only view of every batch. */
+async function StudentsIntro() {
+  const staff = (await currentRole()) === "staff";
+  return (
+    <p className="text-sm text-muted-foreground">
+      {staff
+        ? "Manage student accounts in your batch: import records, issue invoices and record payments."
+        : "Read-only view of student accounts across all batches. Fee collection is handled by batch staff."}
+    </p>
   );
 }
 
@@ -42,8 +57,8 @@ async function StudentsSection({ searchParams }: { searchParams: PageProps<"/stu
 
   return (
     <div className="flex flex-col gap-4">
-      {user.role === "admin" && <ImportPanel />}
-      <StudentsTable page={data} q={q} />
+      {user.role === "staff" && <ImportPanel />}
+      <StudentsTable page={data} q={q} staff={user.role === "staff"} />
     </div>
   );
 }

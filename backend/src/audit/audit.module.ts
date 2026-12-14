@@ -22,6 +22,12 @@ class AuditQuery {
   @MaxLength(100)
   q?: string;
 
+  // payment, expense, employee, payroll_entry, payroll_run, student...
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  entity?: string;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()

@@ -1,4 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
+import { trace } from '../common/trace';
 import {
   Body,
   Controller,
@@ -23,7 +24,6 @@ import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import { jobRuns } from '../db/schema';
 import { registerQueues, SCHEDULED_QUEUE } from '../queue/queue.config';
 import { JOB_BUILDERS } from '../scheduler/scheduled-jobs';
-import { CloudinaryFileStore, FileStore } from './file-store';
 import { ImportsService } from './imports.service';
 
 class CreateImportDto {
@@ -43,7 +43,8 @@ class ImportsController {
   ) {}
 
   // The browser asks for a signed upload ticket first.
-  @Roles('admin')
+  // Student lists are the staff's; rows outside their batch are rejected by the runner.
+  @Roles('staff')
   @UseGuards(RateLimitGuard)
   @RateLimit({ limit: 20, windowMs: 10 * 60 * 1000 })
   @Post('imports/sign')
@@ -53,7 +54,7 @@ class ImportsController {
   }
 
   // Called once the browser has uploaded to Cloudinary. Answers 202 right away.
-  @Roles('admin')
+  @Roles('staff')
   @UseGuards(RateLimitGuard)
   @RateLimit({ limit: 10, windowMs: 10 * 60 * 1000 })
   @Post('imports')
@@ -100,6 +101,7 @@ class ImportsController {
     const existing = await this.scheduled.getJob(job.jobId);
     if (existing) return { jobId: job.jobId, added: false };
     await this.scheduled.add(job.name, job.data, { jobId: job.jobId });
+    trace('queue', `add scheduled/${job.name} jobId=${job.jobId} (Run now)`);
     return { jobId: job.jobId, added: true };
   }
 }
@@ -107,9 +109,6 @@ class ImportsController {
 @Module({
   imports: [registerQueues()],
   controllers: [ImportsController],
-  providers: [
-    ImportsService,
-    { provide: FileStore, useClass: CloudinaryFileStore },
-  ],
+  providers: [ImportsService],
 })
 export class ImportsModule {}

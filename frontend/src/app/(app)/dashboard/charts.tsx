@@ -81,11 +81,11 @@ export function DashboardCharts({ data }: { data: Charts }) {
       <Card className="lg:col-span-3">
         <CardHeader>
           <CardTitle>Outstanding by fee type</CardTitle>
-          <CardDescription>What students still owe, per kind of fee</CardDescription>
+          <CardDescription>Outstanding balances by fee type</CardDescription>
         </CardHeader>
         <CardContent>
           {fees.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">Nothing outstanding.</p>
+            <p className="py-8 text-center text-sm text-muted-foreground">No outstanding balances.</p>
           ) : (
             <ChartContainer config={feeConfig} className="w-full" style={{ height: Math.max(120, fees.length * 48) }}>
               <BarChart data={fees} layout="vertical" margin={{ left: 8, right: 24 }}>

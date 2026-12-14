@@ -66,21 +66,22 @@ export class InvoicesController {
     private readonly audit: AuditService,
   ) {}
 
-  @Roles('admin')
+  // Fees are the staff's: a staff member generates the month for their own batch.
+  @Roles('staff')
   @Post('invoices/generate')
   async generate(
     @CurrentUser() user: AuthUser,
     @Query('period') period: string,
   ) {
-    const result = await this.invoices.generateForPeriod(period);
+    const result = await this.invoices.generateForPeriod(period, user.batch);
     await this.dashboard.invalidateAll();
     await this.audit.record({
       actor: user,
       action: 'invoices.generated',
       message:
         result.created > 0
-          ? `${result.created} tuition invoices for ${monthName(period)} created by ${actorName(user)}`
-          : `${actorName(user)} ran tuition invoices for ${monthName(period)}; every student already had one`,
+          ? `${result.created} tuition invoices for ${monthName(period)} (batch ${user.batch}) created by ${actorName(user)}`
+          : `${actorName(user)} ran tuition invoices for ${monthName(period)} (batch ${user.batch}); every student already had one`,
     });
     return result;
   }

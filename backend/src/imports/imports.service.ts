@@ -1,4 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
+import { trace } from '../common/trace';
 import {
   BadRequestException,
   Inject,
@@ -61,7 +62,10 @@ export class ImportsService {
         { importJobId: row.id },
         { jobId: `import-${row.id}` },
       );
-      this.logger.log(`import ${row.id}: job import-${row.id} added`);
+      trace(
+        'queue',
+        `add imports/import-students jobId=import-${row.id} (${size} bytes)`,
+      );
     } catch (err) {
       await this.db
         .update(importJobs)

@@ -33,7 +33,7 @@ export function DueList({ students }: { students: DueStudent[] }) {
   return (
     <Card>
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <CardTitle className="text-base">Who still owes</CardTitle>
+        <CardTitle className="text-base">Outstanding balances</CardTitle>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="inline-flex rounded-md border p-0.5 text-sm" role="tablist">
             {([["overdue", `Overdue (${overdueCount})`], ["all", `All (${students.length})`]] as const).map(([v, label]) => (
@@ -57,7 +57,7 @@ export function DueList({ students }: { students: DueStudent[] }) {
       <CardContent>
         {shown.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
-            {students.length === 0 ? "Everyone in your batch is paid up. 🎉" : q ? `No student matches "${q}".` : "Nobody is overdue right now."}
+            {students.length === 0 ? "Everyone in your batch is paid up. 🎉" : q ? `No student matches "${q}".` : "No overdue accounts in your batch."}
           </p>
         ) : (
           <ul className="divide-y">
@@ -79,7 +79,7 @@ function DueRow({ s }: { s: DueStudent }) {
       const r = await remindGuardian(s.id);
       if (r.ok) {
         setReminded(true);
-        toast.success(`${s.name}: reminder sent`, { description: r.message });
+        toast.success(`Reminder queued for ${s.name}`, { description: r.message });
         router.refresh();
       } else {
         if (/already/i.test(r.message)) setReminded(true);

@@ -68,8 +68,8 @@ export function ReportDownload() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Fee collection summary (PDF)</CardTitle>
-        <CardDescription>A printable PDF of billing, collections, batches, payment methods and fee types for the dates you pick.</CardDescription>
+        <CardTitle className="text-base">Fee collection statement (PDF)</CardTitle>
+        <CardDescription>A printable statement of billing, collections, batches, payment methods and fee types for the selected period.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap gap-2">

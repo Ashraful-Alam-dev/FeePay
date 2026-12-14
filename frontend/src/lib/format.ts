@@ -26,3 +26,8 @@ export function personName(email: string): string {
     .map((w) => w[0].toUpperCase() + w.slice(1))
     .join(" ");
 }
+
+/** Fee plans read as tiers: "Monthly Standard" → "Standard". */
+export function planLabel(name: string): string {
+  return name.replace(/^monthly\s+/i, "");
+}

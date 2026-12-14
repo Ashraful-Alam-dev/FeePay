@@ -7,7 +7,7 @@ import { bdt } from "@/lib/format";
 import { friendly, MSG } from "@/lib/messages";
 
 export type PaymentState =
-  | { ok: true; message: string }
+  | { ok: true; message: string; refund?: string | null }
   | { ok: false; message: string; retryable: boolean };
 
 // Records a payment with the form's Idempotency-Key. Once the API has committed we
@@ -25,7 +25,7 @@ export async function recordPayment(input: {
 
   let result;
   try {
-    result = await api<{ invoice: { remaining: string; status: string } }>("/payments", token, {
+    result = await api<{ invoice: { remaining: string; status: string }; refundNote: string | null }>("/payments", token, {
       method: "POST",
       headers: { "idempotency-key": input.idempotencyKey },
       body: JSON.stringify({
@@ -41,6 +41,9 @@ export async function recordPayment(input: {
   }
 
   if (!result.ok) {
+    if (result.status === 409 && result.message.startsWith("Transaction")) {
+      return { ok: false, message: result.message, retryable: false }; // TrxID already used
+    }
     if (result.status === 409) {
       return { ok: false, message: "This payment is still being saved. Retry in a moment.", retryable: true };
     }
@@ -50,7 +53,11 @@ export async function recordPayment(input: {
 
   updateTag(`student:${input.studentId}`);
   updateTag("dashboard");
-  return { ok: true, message: left(result.data.invoice.remaining, "Payment saved.") };
+  return {
+    ok: true,
+    message: left(result.data.invoice.remaining, "Payment saved."),
+    refund: result.data.refundNote ?? null,
+  };
 }
 
 export type ProofState =
@@ -124,4 +131,44 @@ export async function addInvoice(input: {
 
 function left(remaining: string, saved: string): string {
   return /^0+(\.0+)?$/.test(remaining) ? `${saved} The invoice is now fully paid.` : `${saved} ${bdt(remaining)} is still due on this invoice.`;
+}
+
+export type CorrectionState = { ok: true; message: string } | { ok: false; message: string };
+
+/** Admin: give money back for a payment (D-039). The key stops a double click refunding twice. */
+export async function refundPayment(input: {
+  studentId: string;
+  paymentId: string;
+  amount: string;
+  method: string;
+  reason: string;
+  idempotencyKey: string;
+}): Promise<CorrectionState> {
+  const token = (await cookies()).get("access_token")?.value;
+  if (!token) return { ok: false, message: MSG.session };
+  const result = await api<{ invoice: { remaining: string } }>(`/payments/${input.paymentId}/refund`, token, {
+    method: "POST",
+    headers: { "idempotency-key": input.idempotencyKey },
+    body: JSON.stringify({ amount: input.amount, method: input.method, reason: input.reason }),
+  }).catch(() => null);
+  if (!result) return { ok: false, message: "Could not reach the server. Try again: it will not refund twice." };
+  if (!result.ok) return { ok: false, message: result.status === 401 ? MSG.session : result.message };
+  updateTag(`student:${input.studentId}`);
+  updateTag("dashboard");
+  return { ok: true, message: `Refund of ${bdt(input.amount)} saved. ${bdt(result.data.invoice.remaining)} is due again on that invoice.` };
+}
+
+/** Admin: cancel a payment entered by mistake. It stays on record, marked voided. */
+export async function voidPayment(input: { studentId: string; paymentId: string; reason: string }): Promise<CorrectionState> {
+  const token = (await cookies()).get("access_token")?.value;
+  if (!token) return { ok: false, message: MSG.session };
+  const result = await api<{ remaining: string }>(`/payments/${input.paymentId}/void`, token, {
+    method: "POST",
+    body: JSON.stringify({ reason: input.reason }),
+  }).catch(() => null);
+  if (!result) return { ok: false, message: "Could not reach the server. Try again." };
+  if (!result.ok) return { ok: false, message: result.status === 401 ? MSG.session : result.message };
+  updateTag(`student:${input.studentId}`);
+  updateTag("dashboard");
+  return { ok: true, message: `Payment voided. ${bdt(result.data.remaining)} is due on that invoice again.` };
 }

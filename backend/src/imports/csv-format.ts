@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream';
 
-/** The only CSV layout we accept. fee_plan is the plan's name, e.g. "Monthly Standard". */
+/** The only CSV layout we accept. fee_plan is the plan's name, e.g. "Standard" (or its full name "Monthly Standard"). */
 export const CSV_HEADER = [
   'student_code',
   'name',

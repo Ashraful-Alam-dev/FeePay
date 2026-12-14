@@ -15,7 +15,26 @@ export interface AuditEntry {
   message: string;
   outcome?: 'success' | 'failed';
   targetId?: string | null;
+  entity?: string | null; // expense, payment, employee, payroll_run, refund...
+  before?: Record<string, unknown> | null; // only the fields that changed
+  after?: Record<string, unknown> | null;
   ip?: string | null;
+}
+
+/** Keeps only the keys whose value differs, so the log shows exactly what changed. */
+export function diff(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): { before: Record<string, unknown>; after: Record<string, unknown> } {
+  const b: Record<string, unknown> = {};
+  const a: Record<string, unknown> = {};
+  for (const k of Object.keys(after)) {
+    if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) {
+      b[k] = before[k] ?? null;
+      a[k] = after[k] ?? null;
+    }
+  }
+  return { before: b, after: a };
 }
 
 /** "staff.a@feepay.com" → "Staff A", "admin@feepay.com" → "Admin", "rafi.khan@x" → "Rafi Khan". */
@@ -70,6 +89,9 @@ export class AuditService {
       outcome: entry.outcome ?? 'success',
       message: entry.message,
       targetId: entry.targetId ?? null,
+      entity: entry.entity ?? null,
+      before: entry.before ?? null,
+      after: entry.after ?? null,
       ip: entry.ip ?? null,
     } as const;
     if (tx) {
@@ -88,6 +110,7 @@ export class AuditService {
   async list(opts: {
     outcome?: 'success' | 'failed';
     q?: string;
+    entity?: string;
     page: number;
     pageSize: number;
   }) {
@@ -98,6 +121,7 @@ export class AuditService {
       : undefined;
     const where = and(
       opts.outcome ? eq(auditLog.outcome, opts.outcome) : undefined,
+      opts.entity ? eq(auditLog.entity, opts.entity) : undefined,
       search,
     );
     const [items, [{ total }]] = await Promise.all([
@@ -109,6 +133,9 @@ export class AuditService {
           action: auditLog.action,
           outcome: auditLog.outcome,
           message: auditLog.message,
+          entity: auditLog.entity,
+          before: auditLog.before,
+          after: auditLog.after,
         })
         .from(auditLog)
         .where(where)

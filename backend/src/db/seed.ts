@@ -11,8 +11,11 @@ import { hashPassword } from '../auth/password';
 import { createDb } from './client';
 import { dhakaMonthStart, dhakaToday } from '../common/dates';
 import {
+  employees,
+  expenses,
   feePlans,
   invoices,
+  recurringBills,
   ledgerEntries,
   payments,
   students,
@@ -114,8 +117,9 @@ async function main() {
     if (process.argv.includes('--fresh')) {
       await db.execute(sql`
         TRUNCATE users, refresh_tokens, fee_plans, students, invoices, payments,
-                 ledger_entries, idempotency_keys, import_jobs, reminders_log,
-                 job_runs, audit_log
+                 ledger_entries, import_jobs, reminders_log, job_runs, audit_log,
+                 jobs, job_items, notifications, expenses, expense_files, recurring_bills,
+                 fee_reminders, employees, payroll_runs, payroll_entries, payslips, refunds
         RESTART IDENTITY CASCADE
       `);
       console.log('[seed] --fresh: all tables emptied');
@@ -184,6 +188,7 @@ async function main() {
     console.log(`[seed] students inserted: ${added.length}`);
 
     await seedHistory(db);
+    await seedFinance(db);
   } finally {
     await pool.end();
   }
@@ -409,6 +414,58 @@ async function seedHistory(db: ReturnType<typeof createDb>['db']) {
   console.log(
     `[seed] history: ${invoiceCount} invoices and ${paymentCount} payments for ${months.join(', ')}`,
   );
+}
+
+// Fake teachers and staff for payroll. Addresses are on example.com (reserved, never
+// delivered): add real people from the Payroll page before sending payslips.
+const EMPLOYEES: [name: string, designation: string, type: 'fixed' | 'per_class' | 'per_hour', rate: string][] = [
+  ['Kamal Uddin', 'Head teacher (Physics)', 'fixed', '35000.00'],
+  ['Farhana Rahman', 'Chemistry teacher', 'per_class', '600.00'],
+  ['Jahid Hossain', 'Math teacher', 'per_class', '550.00'],
+  ['Shirin Akter', 'English teacher', 'per_hour', '400.00'],
+  ['Mahbub Alam', 'Office manager', 'fixed', '22000.00'],
+  ['Rokeya Begum', 'Office assistant', 'fixed', '12000.00'],
+];
+
+/** Employees, recurring bills and a few expenses, so payroll and reports have data. */
+async function seedFinance(db: ReturnType<typeof createDb>['db']) {
+  const added = await db
+    .insert(employees)
+    .values(
+      EMPLOYEES.map(([name, designation, salaryType, rate]) => ({
+        name,
+        designation,
+        salaryType,
+        rate,
+        email: `${name.toLowerCase().replace(/[^a-z]+/g, '.')}@example.com`,
+      })),
+    )
+    .onConflictDoNothing({ target: employees.email })
+    .returning({ id: employees.id });
+  console.log(`[seed] employees inserted: ${added.length}`);
+
+  const [admin] = await db.select().from(users).where(eq(users.role, 'admin')).limit(1);
+  const [staff] = await db.select().from(users).where(eq(users.role, 'staff')).limit(1);
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(recurringBills);
+  if (n > 0) {
+    console.log('[seed] recurring bills: already there, expenses skipped');
+    return;
+  }
+  await db.insert(recurringBills).values([
+    { category: 'rent', vendor: 'Mirpur Properties', amount: '45000.00', dueDay: 5, createdBy: admin.id },
+    { category: 'internet', vendor: 'Link3', amount: '2500.00', dueDay: 10, createdBy: admin.id },
+    { category: 'electricity', vendor: 'DESCO', amount: '6500.00', dueDay: 15, createdBy: admin.id },
+  ]);
+  const month = dhakaMonthStart();
+  const day = (d: number) => `${month.slice(0, 8)}${String(d).padStart(2, '0')}`;
+  const now = new Date();
+  await db.insert(expenses).values([
+    { category: 'supplies', vendor: 'Nilkhet Stationery', amount: '3200.00', dueDate: day(3), status: 'paid', note: 'Markers and exam paper', submittedBy: staff.id, approvedBy: admin.id, approvedAt: now, paidAt: now, paidBy: admin.id, paidMethod: 'cash' },
+    { category: 'maintenance', vendor: 'Rahim AC Service', amount: '4500.00', dueDate: day(12), status: 'approved', note: 'Classroom 2 AC repair', submittedBy: staff.id, approvedBy: admin.id, approvedAt: now },
+    { category: 'marketing', vendor: 'Prothom Print', amount: '1800.00', dueDate: day(20), status: 'pending', note: 'Admission leaflets', submittedBy: staff.id },
+    { category: 'transport', vendor: 'Pathao', amount: '650.00', dueDate: day(8), status: 'pending', note: 'Exam papers to the board', submittedBy: staff.id },
+  ]);
+  console.log('[seed] 3 recurring bills and 4 expenses added');
 }
 
 main().catch((err) => {

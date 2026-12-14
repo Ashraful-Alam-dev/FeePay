@@ -10,7 +10,7 @@ import type { StaffPerformance } from "@/lib/types";
 const columns: ST_ColumnDef<StaffPerformance>[] = [
   {
     accessorKey: "email",
-    header: "Staff",
+    header: "Staff", size: 220, meta: { priority: 0 },
     Cell: ({ row }) => (
       <span className="flex flex-col">
         <span className="font-medium">{personName(row.original.email)}</span>
@@ -18,13 +18,12 @@ const columns: ST_ColumnDef<StaffPerformance>[] = [
       </span>
     ),
   },
-  { accessorKey: "batch", header: "Batch" },
-  { accessorKey: "activeStudents", header: "Active students" },
+  { accessorKey: "batch", header: "Batch", size: 80, meta: { priority: 2 } },
+  { accessorKey: "activeStudents", header: "Active students", size: 120, meta: { priority: 6 } },
   {
     accessorKey: "collectionRate",
-    header: "Collection rate",
-    // Columns default to 180px; this cell holds a %, a badge, a bar and an amount line.
-    size: 280,
+    header: "Collection rate", size: 280, meta: { priority: 1 },
+    // Holds a %, a badge, a bar and an amount line.
     minSize: 260,
     Cell: ({ row }) => {
       const { collectionRate: rate, paidThisMonth, billedThisMonth } = row.original;
@@ -43,13 +42,13 @@ const columns: ST_ColumnDef<StaffPerformance>[] = [
       );
     },
   },
-  { accessorKey: "paymentsThisMonth", header: "Payments recorded" },
-  { accessorKey: "collectedThisMonth", header: "Collected this month", sortFn: "alphanumeric", Cell: ({ row }) => bdt(row.original.collectedThisMonth) },
-  { accessorKey: "collectedAllTime", header: "Collected all time", sortFn: "alphanumeric", Cell: ({ row }) => bdt(row.original.collectedAllTime) },
-  { accessorKey: "outstanding", header: "Still owed (batch)", sortFn: "alphanumeric", Cell: ({ row }) => bdt(row.original.outstanding) },
+  { accessorKey: "paymentsThisMonth", header: "Payments recorded", size: 130, meta: { priority: 7 } },
+  { accessorKey: "collectedThisMonth", header: "Collected this month", size: 160, meta: { priority: 3 }, sortFn: "alphanumeric", Cell: ({ row }) => bdt(row.original.collectedThisMonth) },
+  { accessorKey: "collectedAllTime", header: "Collected all time", size: 160, meta: { priority: 8 }, sortFn: "alphanumeric", Cell: ({ row }) => bdt(row.original.collectedAllTime) },
+  { accessorKey: "outstanding", header: "Still owed (batch)", size: 160, meta: { priority: 4 }, sortFn: "alphanumeric", Cell: ({ row }) => bdt(row.original.outstanding) },
   {
     accessorKey: "overdueInvoices",
-    header: "Overdue",
+    header: "Overdue", size: 100, meta: { priority: 5 },
     Cell: ({ row }) => <span className={row.original.overdueInvoices ? "font-medium text-rose-600" : ""}>{row.original.overdueInvoices}</span>,
   },
 ];
@@ -59,7 +58,7 @@ export function StaffTable({ data }: { data: StaffPerformance[] }) {
   return (
     <>
       <div className="hidden sm:block">
-        <SortableTable columns={columns} data={data} empty="No staff users yet." />
+        <SortableTable columns={columns} data={data} empty="No staff accounts have been set up." />
       </div>
       <ul className="flex flex-col gap-3 sm:hidden">
         {data.map((s) => {

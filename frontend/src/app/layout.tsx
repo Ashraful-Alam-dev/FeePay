@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" style={{ colorScheme: "light" }} className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-neutral-100 text-foreground">
+      <body className="min-h-full flex flex-col bg-(--app-bg) text-foreground">
         <TooltipProvider>{children}</TooltipProvider>
         <Toaster />
       </body>

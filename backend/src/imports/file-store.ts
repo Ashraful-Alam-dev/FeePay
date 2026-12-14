@@ -18,7 +18,30 @@ export abstract class FileStore {
   abstract size(fileId: string): Promise<number | null>; // null = not found
   abstract open(fileId: string): Promise<Readable>;
   abstract remove(fileId: string): Promise<void>;
+  /** Server-side upload (expense receipts, payslips, reports). Returns the file id. */
+  abstract put(
+    folder: StoreFolder,
+    content: Buffer,
+    ext: string,
+  ): Promise<string>;
 }
+
+/** Every folder we write to. A file id always starts with one of these. */
+export type StoreFolder =
+  | 'feepay-imports'
+  | 'feepay-expenses'
+  | 'feepay-payslips'
+  | 'feepay-reports'
+  | 'feepay-tmp';
+export const STORE_FOLDERS: StoreFolder[] = [
+  'feepay-imports',
+  'feepay-expenses',
+  'feepay-payslips',
+  'feepay-reports',
+  'feepay-tmp',
+];
+const ours = (fileId: string) =>
+  STORE_FOLDERS.some((f) => fileId.startsWith(`${f}/`));
 
 const FOLDER = 'feepay-imports';
 
@@ -56,7 +79,7 @@ export class CloudinaryFileStore extends FileStore {
   }
 
   async size(fileId: string): Promise<number | null> {
-    if (!fileId.startsWith(`${FOLDER}/`)) return null; // only our own uploads
+    if (!ours(fileId)) return null; // only our own uploads
     try {
       const res = (await cloudinary.api.resource(fileId, {
         resource_type: 'raw',
@@ -70,6 +93,7 @@ export class CloudinaryFileStore extends FileStore {
 
   /** A short-lived signed URL for the private file, streamed (never fully in memory). */
   async open(fileId: string): Promise<Readable> {
+    if (!ours(fileId)) throw new Error('Not one of our files');
     const url = cloudinary.utils.private_download_url(fileId, '', {
       resource_type: 'raw',
       type: 'authenticated',
@@ -86,5 +110,22 @@ export class CloudinaryFileStore extends FileStore {
       resource_type: 'raw',
       type: 'authenticated',
     });
+  }
+
+  /** Private ("authenticated") raw file under a random name; only we can read it back. */
+  async put(
+    folder: StoreFolder,
+    content: Buffer,
+    ext: string,
+  ): Promise<string> {
+    const publicId = `${folder}/${randomUUID()}${ext ? `.${ext}` : ''}`;
+    await new Promise<void>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        { public_id: publicId, resource_type: 'raw', type: 'authenticated' },
+        (err) => (err ? reject(new Error(err.message)) : resolve()),
+      );
+      stream.end(content);
+    });
+    return publicId;
   }
 }

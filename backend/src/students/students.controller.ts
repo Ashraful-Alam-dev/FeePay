@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   Param,
@@ -116,9 +117,11 @@ export class StudentsController {
     return this.students.get(batchScope(user), id);
   }
 
-  @Roles('admin')
+  // Students and their fees are the staff's (own batch); the admin only looks.
+  @Roles('staff')
   @Post('students')
   async create(@CurrentUser() user: AuthUser, @Body() dto: CreateStudentDto) {
+    this.ownBatch(user, dto.batch);
     const s = await this.students.create(dto);
     await this.audit.record({
       actor: user,
@@ -129,13 +132,15 @@ export class StudentsController {
     return s;
   }
 
-  @Roles('admin')
+  @Roles('staff')
   @Patch('students/:id')
   async update(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateStudentDto,
   ) {
+    await this.students.get(batchScope(user), id); // 404 outside the batch
+    if (dto.batch !== undefined) this.ownBatch(user, dto.batch);
     const s = await this.students.update(id, dto);
     const changed = Object.keys(dto).map((k) => FIELD_NAMES[k] ?? k);
     await this.audit.record({
@@ -147,7 +152,7 @@ export class StudentsController {
     return s;
   }
 
-  @Roles('admin')
+  @Roles('staff')
   @Post('students/:id/deactivate')
   @HttpCode(200)
   deactivate(
@@ -157,7 +162,7 @@ export class StudentsController {
     return this.changeStatus(user, id, 'inactive');
   }
 
-  @Roles('admin')
+  @Roles('staff')
   @Post('students/:id/activate')
   @HttpCode(200)
   activate(
@@ -172,6 +177,7 @@ export class StudentsController {
     id: string,
     status: 'active' | 'inactive',
   ) {
+    await this.students.get(batchScope(user), id); // 404 outside the batch
     const s = await this.students.setStatus(id, status);
     const verb = status === 'active' ? 'activated' : 'deactivated';
     await this.audit.record({
@@ -181,6 +187,14 @@ export class StudentsController {
       message: `Student ${s.studentCode} (${s.name}) ${verb} by ${actorName(user)}`,
     });
     return s;
+  }
+
+  /** Staff keep students in their own batch only. */
+  private ownBatch(user: AuthUser, batch: string) {
+    if (batch !== user.batch)
+      throw new ForbiddenException(
+        `You can only add or move students in batch ${user.batch}`,
+      );
   }
 
   @Get('fee-plans')

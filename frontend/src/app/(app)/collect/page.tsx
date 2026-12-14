@@ -49,8 +49,8 @@ async function MyCollections() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Hello, {d.name}</h1>
-        <p className="text-sm text-muted-foreground">Batch {d.batch} · who still owes, and how this month is going.</p>
+        <h1 className="text-2xl font-semibold">Collections</h1>
+        <p className="text-sm text-muted-foreground">Batch {d.batch} · Outstanding balances and this month&apos;s collection progress for {d.name}.</p>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">

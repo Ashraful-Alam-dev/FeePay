@@ -1,4 +1,3 @@
-import { CacheModule } from '@nestjs/cache-manager';
 import { Module } from '@nestjs/common';
 import { AuditApiModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
@@ -6,6 +5,11 @@ import { CoreModule } from './core.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { HealthModule } from './health/health.module';
 import { ImportsModule } from './imports/imports.module';
+import { ExpensesModule } from './expenses/expenses.module';
+import { RemindersModule } from './reminders/reminders.module';
+import { PayrollModule } from './payroll/payroll.module';
+import { FinanceReportsModule } from './reports/reports.module';
+import { JobsModule } from './jobs/jobs.module';
 import { InvoicesModule } from './invoices/invoices.module';
 import { PaymentsModule } from './payments/payments.module';
 import { bullRoot } from './queue/queue.config';
@@ -16,8 +20,6 @@ import { StudentsModule } from './students/students.module';
 @Module({
   imports: [
     CoreModule,
-    // In-memory, per process (D-004). Entries carry their own TTL.
-    CacheModule.register({ isGlobal: true }),
     bullRoot('api'),
     AuthModule,
     HealthModule,
@@ -28,6 +30,11 @@ import { StudentsModule } from './students/students.module';
     ImportsModule,
     AuditApiModule,
     StaffModule,
+    JobsModule,
+    ExpensesModule,
+    RemindersModule,
+    PayrollModule,
+    FinanceReportsModule,
   ],
 })
 export class AppModule {}

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
+import { RedisService } from '../redis/redis.module';
 
 export interface RateLimitOptions {
   limit: number; // requests allowed per window
@@ -19,20 +20,17 @@ const RATE_LIMIT = 'rateLimit';
 export const RateLimit = (o: RateLimitOptions) => SetMetadata(RATE_LIMIT, o);
 
 /**
- * Fixed-window counter per route and client IP, kept in memory (D-020). Over the limit
- * you get 429 with Retry-After. Each API instance counts on its own, so production
- * would want Redis.
+ * Fixed-window counter per route and client IP, kept in Redis so every API instance
+ * shares one count (D-033). Over the limit you get 429 with Retry-After.
  */
 @Injectable()
 export class RateLimitGuard implements CanActivate {
-  private readonly windows = new Map<
-    string,
-    { count: number; resetAt: number }
-  >();
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly redis: RedisService,
+  ) {}
 
-  constructor(private readonly reflector: Reflector) {}
-
-  canActivate(ctx: ExecutionContext): boolean {
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const opts = this.reflector.get<RateLimitOptions | undefined>(
       RATE_LIMIT,
       ctx.getHandler(),
@@ -40,18 +38,15 @@ export class RateLimitGuard implements CanActivate {
     if (!opts) return true;
 
     const req = ctx.switchToHttp().getRequest<Request>();
-    const key = `${ctx.getClass().name}.${ctx.getHandler().name}:${req.ip}`;
-    const now = Date.now();
+    const name = `${ctx.getClass().name}.${ctx.getHandler().name}:${req.ip}`;
+    const { allowed, retryAfterMs } = await this.redis.hit(
+      name,
+      opts.limit,
+      opts.windowMs,
+    );
+    if (allowed) return true;
 
-    let w = this.windows.get(key);
-    if (!w || w.resetAt <= now) {
-      w = { count: 0, resetAt: now + opts.windowMs };
-      this.windows.set(key, w);
-    }
-    w.count += 1;
-    if (w.count <= opts.limit) return true;
-
-    const retryAfter = Math.ceil((w.resetAt - now) / 1000);
+    const retryAfter = Math.max(1, Math.ceil(retryAfterMs / 1000));
     ctx
       .switchToHttp()
       .getResponse<Response>()

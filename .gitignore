@@ -20,3 +20,7 @@ desktop.ini
 
 # test coverage
 coverage/
+
+# Playwright output
+test-results/
+playwright-report/
