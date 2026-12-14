@@ -151,11 +151,11 @@ export async function refundPayment(input: {
     headers: { "idempotency-key": input.idempotencyKey },
     body: JSON.stringify({ amount: input.amount, method: input.method, reason: input.reason }),
   }).catch(() => null);
-  if (!result) return { ok: false, message: "Could not reach the server. Try again: it will not refund twice." };
+  if (!result) return { ok: false, message: "The server could not be reached. Please try again; the refund will not be applied twice." };
   if (!result.ok) return { ok: false, message: result.status === 401 ? MSG.session : result.message };
   updateTag(`student:${input.studentId}`);
   updateTag("dashboard");
-  return { ok: true, message: `Refund of ${bdt(input.amount)} saved. ${bdt(result.data.invoice.remaining)} is due again on that invoice.` };
+  return { ok: true, message: `Refund of ${bdt(input.amount)} recorded. Invoice balance is now ${bdt(result.data.invoice.remaining)}.` };
 }
 
 /** Admin: cancel a payment entered by mistake. It stays on record, marked voided. */
@@ -170,5 +170,5 @@ export async function voidPayment(input: { studentId: string; paymentId: string;
   if (!result.ok) return { ok: false, message: result.status === 401 ? MSG.session : result.message };
   updateTag(`student:${input.studentId}`);
   updateTag("dashboard");
-  return { ok: true, message: `Payment voided. ${bdt(result.data.remaining)} is due on that invoice again.` };
+  return { ok: true, message: `Payment voided. Invoice balance is now ${bdt(result.data.remaining)}.` };
 }

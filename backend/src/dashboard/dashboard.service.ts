@@ -103,9 +103,10 @@ export class DashboardService {
           (SELECT coalesce(sum(i.amount_due + i.late_fee), 0)::numeric(12,2)::text
              FROM invoices i JOIN students s ON s.id = i.student_id
              WHERE i.period = m.month AND ${batchFilter}) AS invoiced,
-          (SELECT coalesce(sum(p.amount), 0)::numeric(12,2)::text
-             FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN students s ON s.id = i.student_id
-             WHERE date_trunc('month', p.created_at AT TIME ZONE 'Asia/Dhaka')::date = m.month
+          -- Net fee cash (payments − refunds, voids excluded): the fee_cash view.
+          (SELECT coalesce(sum(c.amount), 0)::numeric(12,2)::text
+             FROM fee_cash c JOIN students s ON s.id = c.student_id
+             WHERE date_trunc('month', c.at AT TIME ZONE 'Asia/Dhaka')::date = m.month
                AND ${batchFilter}) AS collected
         FROM m ORDER BY m.month
       `),

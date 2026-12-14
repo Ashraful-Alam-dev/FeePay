@@ -67,14 +67,16 @@ export class StaffService {
       SELECT u.id, u.email, u.batch,
         (SELECT count(*)::int FROM students s
            WHERE s.batch = u.batch AND s.status = 'active') AS active_students,
-        (SELECT count(*)::int FROM payments p
-           WHERE p.recorded_by = u.id
-             AND date_trunc('month', p.created_at AT TIME ZONE 'Asia/Dhaka')::date = ${monthStart}::date) AS payments_this_month,
-        (SELECT coalesce(sum(p.amount), 0)::numeric(12,2)::text FROM payments p
-           WHERE p.recorded_by = u.id
-             AND date_trunc('month', p.created_at AT TIME ZONE 'Asia/Dhaka')::date = ${monthStart}::date) AS collected_this_month,
-        (SELECT coalesce(sum(p.amount), 0)::numeric(12,2)::text FROM payments p
-           WHERE p.recorded_by = u.id) AS collected_all_time,
+        -- Net cash each person handled: payments they recorded minus refunds they gave back
+        -- (voided payments never count). Same fee_cash view as every other total.
+        (SELECT count(*)::int FROM fee_cash c
+           WHERE c.handled_by = u.id AND c.kind = 'payment'
+             AND date_trunc('month', c.at AT TIME ZONE 'Asia/Dhaka')::date = ${monthStart}::date) AS payments_this_month,
+        (SELECT coalesce(sum(c.amount), 0)::numeric(12,2)::text FROM fee_cash c
+           WHERE c.handled_by = u.id
+             AND date_trunc('month', c.at AT TIME ZONE 'Asia/Dhaka')::date = ${monthStart}::date) AS collected_this_month,
+        (SELECT coalesce(sum(c.amount), 0)::numeric(12,2)::text FROM fee_cash c
+           WHERE c.handled_by = u.id) AS collected_all_time,
         (SELECT coalesce(sum(i.amount_due + i.late_fee), 0)::numeric(12,2)::text
            FROM invoices i JOIN students s ON s.id = i.student_id
            WHERE s.batch = u.batch AND i.period = ${monthStart}::date) AS billed_this_month,
@@ -146,11 +148,11 @@ export class MyDayService {
         month_amount: string;
       }>(sql`
         SELECT
-          count(*) FILTER (WHERE (p.created_at AT TIME ZONE 'Asia/Dhaka')::date = ${today}::date)::int AS today_count,
-          coalesce(sum(p.amount) FILTER (WHERE (p.created_at AT TIME ZONE 'Asia/Dhaka')::date = ${today}::date), 0)::numeric(12,2)::text AS today_amount,
-          count(*) FILTER (WHERE date_trunc('month', p.created_at AT TIME ZONE 'Asia/Dhaka')::date = ${month}::date)::int AS month_count,
-          coalesce(sum(p.amount) FILTER (WHERE date_trunc('month', p.created_at AT TIME ZONE 'Asia/Dhaka')::date = ${month}::date), 0)::numeric(12,2)::text AS month_amount
-        FROM payments p WHERE p.recorded_by = ${user.id}
+          count(*) FILTER (WHERE c.kind = 'payment' AND (c.at AT TIME ZONE 'Asia/Dhaka')::date = ${today}::date)::int AS today_count,
+          coalesce(sum(c.amount) FILTER (WHERE (c.at AT TIME ZONE 'Asia/Dhaka')::date = ${today}::date), 0)::numeric(12,2)::text AS today_amount,
+          count(*) FILTER (WHERE c.kind = 'payment' AND date_trunc('month', c.at AT TIME ZONE 'Asia/Dhaka')::date = ${month}::date)::int AS month_count,
+          coalesce(sum(c.amount) FILTER (WHERE date_trunc('month', c.at AT TIME ZONE 'Asia/Dhaka')::date = ${month}::date), 0)::numeric(12,2)::text AS month_amount
+        FROM fee_cash c WHERE c.handled_by = ${user.id}
       `)
     ).rows;
 

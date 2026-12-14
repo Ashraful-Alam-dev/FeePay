@@ -22,9 +22,9 @@ const paisa = (v: string) => {
 };
 const fmt = (p: bigint) => `${p / BigInt(100)}.${(p % BigInt(100)).toString().padStart(2, "0")}`;
 
-/** Every payment of the student. The admin can refund part of one or void a wrong one (D-039). */
-export function PaymentsCard({ studentId, payments, admin }: { studentId: string; payments: StudentPayment[]; admin: boolean }) {
-  if (!payments.length) return <p className="py-6 text-center text-sm text-muted-foreground">No payments yet.</p>;
+/** Every payment of the student. The batch's staff can refund part of one or void a wrong one. */
+export function PaymentsCard({ studentId, payments, canCorrect }: { studentId: string; payments: StudentPayment[]; canCorrect: boolean }) {
+  if (!payments.length) return <p className="py-6 text-center text-sm text-muted-foreground">No payments have been recorded.</p>;
   return (
     <ul className="divide-y">
       {payments.map((p) => {
@@ -44,9 +44,9 @@ export function PaymentsCard({ studentId, payments, admin }: { studentId: string
               {p.voidedAt ? (
                 <Badge variant="destructive">Voided</Badge>
               ) : paisa(p.refunded) > BigInt(0) ? (
-                <Badge variant="outline" className="border-amber-300 text-amber-800">Refunded {bdt(p.refunded)}</Badge>
+                <Badge variant="outline">{refundable === BigInt(0) ? "Fully refunded" : `Refunded ${bdt(p.refunded)}`}</Badge>
               ) : null}
-              {admin && !p.voidedAt && refundable > BigInt(0) && (
+              {canCorrect && !p.voidedAt && refundable > BigInt(0) && (
                 <>
                   <RefundButton studentId={studentId} payment={p} max={fmt(refundable)} />
                   {paisa(p.refunded) === BigInt(0) && <VoidButton studentId={studentId} payment={p} />}
@@ -61,12 +61,17 @@ export function PaymentsCard({ studentId, payments, admin }: { studentId: string
 }
 
 function RefundButton({ studentId, payment, max }: { studentId: string; payment: StudentPayment; max: string }) {
-  const [amount, setAmount] = useState(max);
+  const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<string>(payment.method);
   const [reason, setReason] = useState("");
   // One key per dialog: a double click or a retry after a network error refunds once.
   const [key, setKey] = useState(() => crypto.randomUUID());
-  const valid = /^\d{1,10}(\.\d{1,2})?$/.test(amount) && paisa(amount) > BigInt(0) && paisa(amount) <= paisa(max) && reason.trim().length >= 3;
+  // Exact paisa arithmetic, same rule as the server: 0.01 up to what is left of the payment.
+  const wellFormed = /^\d{1,10}(\.\d{1,2})?$/.test(amount);
+  const value = wellFormed ? paisa(amount) : BigInt(0);
+  const inRange = value > BigInt(0) && value <= paisa(max);
+  const valid = wellFormed && inRange && reason.trim().length >= 3;
+  const leftAfter = paisa(max) - (inRange ? value : BigInt(0));
   return (
     <ConfirmDialog
       trigger={
@@ -77,7 +82,7 @@ function RefundButton({ studentId, payment, max }: { studentId: string; payment:
       title="Refund this payment?"
       description={
         <>
-          Money handed back to the guardian. The invoice will owe that much again. At most <b>{bdt(max)}</b> can be refunded.
+          Money returned to the guardian. The invoice balance increases by the refunded amount, and the refund is deducted from net collections.
         </>
       }
       confirmLabel="Refund"
@@ -95,14 +100,39 @@ function RefundButton({ studentId, payment, max }: { studentId: string; payment:
         }
         toast.success(r.message);
         setKey(crypto.randomUUID());
+        setAmount("");
         setReason("");
       }}
     >
       <div className="grid gap-3">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md border bg-muted/30 p-3 text-sm tabular-nums">
+          <dt className="text-muted-foreground">Payment</dt>
+          <dd className="text-right">{bdt(payment.amount)}</dd>
+          <dt className="text-muted-foreground">Already refunded</dt>
+          <dd className="text-right">{bdt(payment.refunded)}</dd>
+          <dt className="text-muted-foreground">This refund</dt>
+          <dd className="text-right">{inRange ? `− ${bdt(fmt(value))}` : "—"}</dd>
+          <dt className="border-t pt-1 font-medium">Refundable after this</dt>
+          <dd className="border-t pt-1 text-right font-medium">{bdt(fmt(leftAfter))}</dd>
+        </dl>
         <div className="grid grid-cols-2 gap-3">
           <div className="grid gap-1.5">
             <Label htmlFor={`ra-${payment.id}`}>Amount (BDT)</Label>
-            <Input id={`ra-${payment.id}`} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.trim())} />
+            <Input
+              id={`ra-${payment.id}`}
+              inputMode="decimal"
+              placeholder={max}
+              value={amount}
+              aria-invalid={amount !== "" && !(wellFormed && inRange)}
+              onChange={(e) => setAmount(e.target.value.trim())}
+            />
+            {amount !== "" && !(wellFormed && inRange) ? (
+              <p className="text-xs text-destructive">Enter 0.01 to {bdt(max)}, at most 2 decimals.</p>
+            ) : (
+              <button type="button" className="w-fit text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => setAmount(max)}>
+                Refund full amount
+              </button>
+            )}
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor={`rm-${payment.id}`}>Paid back by</Label>
@@ -134,8 +164,9 @@ function VoidButton({ studentId, payment }: { studentId: string; payment: Studen
       title="Void this payment?"
       description={
         <>
-          For a payment entered by mistake (wrong student, amount or method). It stays on record marked voided, the invoice owes{" "}
-          <b>{bdt(payment.amount)}</b> again{payment.trxId ? " and its TrxID can be used again" : ""}. Then staff enter the right payment.
+          Use this only for a payment recorded in error (wrong student, amount or method). The record is kept and marked voided, the invoice
+          balance increases by <b>{bdt(payment.amount)}</b>, and the payment is excluded from collections
+          {payment.trxId ? "; its transaction ID becomes available again" : ""}. Then record the correct payment.
         </>
       }
       confirmLabel="Void payment"

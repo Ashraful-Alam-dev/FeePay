@@ -7,7 +7,8 @@ import { DB } from '../db/database.module';
  * The summary report's numbers for a date range (Dhaka dates, both ends included).
  * Two bases, as on the dashboard:
  * - "Billed" figures use invoices whose due date falls in the range.
- * - "Cash received" uses payments recorded in the range (on any invoice).
+ * - "Cash received" is net fee cash in the range (on any invoice): payments in, minus
+ *   refunds handed back; voided payments never count (the fee_cash view).
  * Outstanding and overdue are as of now for the invoices billed in the range.
  */
 export interface ReportData {
@@ -24,7 +25,9 @@ export interface ReportData {
     overdueInvoices: number;
     lateFees: string;
     payments: number;
-    cashReceived: string;
+    refunds: number;
+    refunded: string;
+    cashReceived: string; // net: payments − refunds
   };
   months: {
     month: string;
@@ -65,7 +68,7 @@ export class ReportService {
 
   async build(from: string, to: string): Promise<ReportData> {
     const billedIn = sql`i.due_date BETWEEN ${from}::date AND ${to}::date`;
-    const paidIn = sql`${dhakaDay('p.created_at')} BETWEEN ${from}::date AND ${to}::date`;
+    const paidIn = sql`${dhakaDay('c.at')} BETWEEN ${from}::date AND ${to}::date`;
 
     const [summary, months, batches, methods, statuses, feeTypes] =
       await Promise.all([
@@ -78,6 +81,8 @@ export class ReportService {
           overdue: number;
           late_fees: string;
           payments: number;
+          refunds: number;
+          refunded: string;
           cash: string;
         }>(sql`
           SELECT
@@ -86,7 +91,7 @@ export class ReportService {
             (SELECT coalesce(sum(l.amount), 0)::numeric(12,2)::text FROM ledger_entries l
                WHERE l.type = 'late_fee'
                  AND ${dhakaDay('l.created_at')} BETWEEN ${from}::date AND ${to}::date) AS late_fees,
-            c.payments, c.cash
+            c.payments, c.refunds, c.refunded, c.cash
           FROM (
             SELECT count(*)::int AS invoices,
               coalesce(sum(i.amount_due + i.late_fee), 0)::numeric(12,2)::text AS billed,
@@ -96,8 +101,11 @@ export class ReportService {
             FROM invoices i WHERE ${billedIn}
           ) b,
           (
-            SELECT count(*)::int AS payments, coalesce(sum(p.amount), 0)::numeric(12,2)::text AS cash
-            FROM payments p WHERE ${paidIn}
+            SELECT (count(*) FILTER (WHERE c.kind = 'payment'))::int AS payments,
+              (count(*) FILTER (WHERE c.kind = 'refund'))::int AS refunds,
+              coalesce(-sum(c.amount) FILTER (WHERE c.kind = 'refund'), 0)::numeric(12,2)::text AS refunded,
+              coalesce(sum(c.amount), 0)::numeric(12,2)::text AS cash
+            FROM fee_cash c WHERE ${paidIn}
           ) c
         `),
         this.db.execute<{
@@ -114,8 +122,8 @@ export class ReportService {
                WHERE ${billedIn} AND date_trunc('month', i.due_date)::date = m.month) AS billed,
             (SELECT coalesce(sum(i.amount_paid), 0)::numeric(12,2)::text FROM invoices i
                WHERE ${billedIn} AND date_trunc('month', i.due_date)::date = m.month) AS paid_on_billed,
-            (SELECT coalesce(sum(p.amount), 0)::numeric(12,2)::text FROM payments p
-               WHERE ${paidIn} AND date_trunc('month', ${dhakaDay('p.created_at')})::date = m.month) AS cash
+            (SELECT coalesce(sum(c.amount), 0)::numeric(12,2)::text FROM fee_cash c
+               WHERE ${paidIn} AND date_trunc('month', ${dhakaDay('c.at')})::date = m.month) AS cash
           FROM m ORDER BY m.month
         `),
         this.db.execute<{
@@ -137,10 +145,11 @@ export class ReportService {
         `),
         this.db.execute<{ method: string; payments: number; amount: string }>(
           sql`
-          SELECT p.method::text AS method, count(*)::int AS payments,
-            sum(p.amount)::numeric(12,2)::text AS amount
-          FROM payments p WHERE ${paidIn}
-          GROUP BY p.method ORDER BY sum(p.amount) DESC
+          SELECT c.method::text AS method,
+            (count(*) FILTER (WHERE c.kind = 'payment'))::int AS payments,
+            sum(c.amount)::numeric(12,2)::text AS amount
+          FROM fee_cash c WHERE ${paidIn}
+          GROUP BY c.method ORDER BY sum(c.amount) DESC
         `,
         ),
         this.db.execute<{ status: string; invoices: number; amount: string }>(
@@ -186,6 +195,8 @@ export class ReportService {
         overdueInvoices: s.overdue,
         lateFees: s.late_fees,
         payments: s.payments,
+        refunds: s.refunds,
+        refunded: s.refunded,
         cashReceived: s.cash,
       },
       months: months.rows.map((m) => ({

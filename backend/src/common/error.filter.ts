@@ -49,6 +49,8 @@ const ACTIONS: Record<string, string> = {
   'GET /api/staff/performance': 'view staff performance',
   'GET /api/staff/me': 'open their collections page',
   'POST /api/staff/reminders/:studentId': 'send a guardian a reminder',
+  'POST /api/payments/:id/refund': 'refund a payment',
+  'POST /api/payments/:id/void': 'void a payment',
 };
 
 function codeOf(err: unknown): string | undefined {
@@ -111,6 +113,19 @@ export class ErrorFilter implements ExceptionFilter {
     }
 
     const code = codeOf(err);
+    // A database rule (CHECK or trigger) refused a change that would break the books,
+    // e.g. two refunds at the same moment that together exceed the payment.
+    if (code === '23514') {
+      this.logger.warn(`${req.method} ${req.url}: refused by a database rule`);
+      return {
+        status: HttpStatus.CONFLICT,
+        body: {
+          statusCode: 409,
+          message:
+            'This change would make the records inconsistent, so it was not saved. Refresh and try again.',
+        },
+      };
+    }
     if (code && UNAVAILABLE.has(code)) {
       this.logger.warn(`${req.method} ${req.url}: dependency down (${code})`);
       return { status: 503, body: { statusCode: 503, message: BUSY } };
