@@ -237,7 +237,7 @@ export function renderReportPdf(data: ReportData): Promise<Buffer> {
   const s = data.summary;
   heading(
     'Summary',
-    'Billing figures cover invoices due in the reporting period. Cash received covers payments recorded in the period, on any invoice.',
+    'Billing figures cover invoices due in the reporting period. Net cash received covers payments recorded in the period, on any invoice, less refunds issued in the period. Voided payments are excluded.',
   );
   const facts: [string, string][] = [
     ['Active students (today)', count(s.activeStudents)],
@@ -249,7 +249,11 @@ export function renderReportPdf(data: ReportData): Promise<Buffer> {
     ['Overdue invoices (today)', count(s.overdueInvoices)],
     ['Late fees charged in the period', `${money(s.lateFees)} BDT`],
     ['Payments recorded in the period', count(s.payments)],
-    ['Cash received in the period', `${money(s.cashReceived)} BDT`],
+    [
+      'Refunds issued in the period',
+      `${money(s.refunded)} BDT (${count(s.refunds)})`,
+    ],
+    ['Net cash received in the period', `${money(s.cashReceived)} BDT`],
   ];
   ensure(facts.length * 17 + 10);
   rule(doc.y, 0.9, INK);
@@ -341,7 +345,7 @@ export function renderReportPdf(data: ReportData): Promise<Buffer> {
   // ---- 4. Payment methods ---------------------------------------------------------
   heading(
     'Payments by method',
-    'Payments recorded in the period. Amounts in BDT.',
+    'Payments recorded in the period, net of refunds by refund method. Amounts in BDT.',
   );
   table(
     [

@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { actorName, AuditService, bdt } from '../audit/audit.service';
-import type { AuthUser } from '../auth/auth.types';
+import { batchScope, type AuthUser } from '../auth/auth.types';
 import { dhakaToday } from '../common/dates';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
@@ -39,7 +39,7 @@ type Locked = {
 };
 
 /**
- * Admin corrections to payments (D-039). Nothing is deleted or edited in place:
+ * Corrections to payments, made by the batch's staff (fees and collection are theirs). Nothing is deleted or edited in place:
  *  - refund: money handed back. The invoice owes that much again; a refund row and a
  *    ledger row record it.
  *  - void: a payment entered by mistake. It stays in the table marked voided, the
@@ -100,6 +100,11 @@ export class PaymentCorrectionsService {
     }));
   }
 
+  /**
+   * Money handed back. Amounts are exact decimals: at most what is left of the payment
+   * (paid − earlier refunds), never below 0.01, and the invoice's paid amount drops by
+   * exactly the refund. The same rule is enforced again by a database trigger.
+   */
   async refund(
     user: AuthUser,
     paymentId: string,
@@ -108,16 +113,27 @@ export class PaymentCorrectionsService {
     const amount = money(input.amount);
     if (amount.lte(0))
       throw new BadRequestException('Refund must be more than 0');
+    if (amount.decimalPlaces() > 2)
+      throw new BadRequestException('Refund can have at most 2 decimal places');
     const out = await this.db.transaction(async (tx) => {
-      const p = await this.lock(tx, paymentId);
+      const p = await this.lock(tx, paymentId, batchScope(user));
       if (p.voided_at)
         throw new ConflictException(
           'This payment was voided; there is nothing to refund',
         );
       const refundable = money(p.amount).minus(money(p.refunded));
+      if (refundable.lte(0))
+        throw new ConflictException(
+          'This payment has already been refunded in full',
+        );
       if (amount.gt(refundable))
         throw new BadRequestException(
           `At most ${bdt(toMoneyString(refundable))} of this payment can be refunded`,
+        );
+      // The invoice can never show less than 0 paid (it holds this payment, so it cannot).
+      if (amount.gt(money(p.amount_paid)))
+        throw new ConflictException(
+          'The invoice shows less paid than this refund; refresh and try again',
         );
       const [refund] = await tx
         .insert(refunds)
@@ -158,7 +174,7 @@ export class PaymentCorrectionsService {
 
   async void(user: AuthUser, paymentId: string, reason: string) {
     const out = await this.db.transaction(async (tx) => {
-      const p = await this.lock(tx, paymentId);
+      const p = await this.lock(tx, paymentId, batchScope(user));
       if (p.voided_at)
         throw new ConflictException('This payment is already voided');
       if (money(p.refunded).gt(0))
@@ -205,14 +221,19 @@ export class PaymentCorrectionsService {
     return out.invoice;
   }
 
-  private async lock(tx: Tx, paymentId: string): Promise<Locked> {
+  /** `batch` null = any batch; staff only reach payments of their own students (404 otherwise). */
+  private async lock(
+    tx: Tx,
+    paymentId: string,
+    batch: string | null,
+  ): Promise<Locked> {
     const { rows } = await tx.execute<Locked>(sql`
       SELECT p.id AS payment_id, p.amount, p.method, p.trx_id, p.voided_at,
         coalesce((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id), 0)::numeric(12,2)::text AS refunded,
         i.id AS invoice_id, i.student_id, s.batch, s.student_code, s.name, i.amount_due, i.late_fee,
         i.amount_paid, i.status, to_char(i.due_date, 'YYYY-MM-DD') AS due_date
       FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN students s ON s.id = i.student_id
-      WHERE p.id = ${paymentId}
+      WHERE p.id = ${paymentId} AND (${batch}::text IS NULL OR s.batch = ${batch})
       FOR UPDATE OF p, i
     `);
     if (!rows[0]) throw new NotFoundException('Payment not found');

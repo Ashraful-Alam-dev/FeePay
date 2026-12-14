@@ -134,8 +134,9 @@ class VoidDto {
   reason: string;
 }
 
-// Refunds and voids are the admin's (D-039); staff only take money.
-@Roles('admin')
+// Refunds and voids belong with collection: the batch's staff make them, for their own
+// students only. The admin sees the payments and the audit trail.
+@Roles('staff')
 @Controller()
 class PaymentCorrectionsController {
   constructor(

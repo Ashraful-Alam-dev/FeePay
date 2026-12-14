@@ -125,12 +125,9 @@ export class ReportsService {
         SELECT generate_series(${monthStart(from)}::date, ${monthStart(to)}::date, interval '1 month')::date AS m
       ),
       inc AS (
-        SELECT date_trunc('month', p.created_at AT TIME ZONE 'Asia/Dhaka')::date AS m, sum(p.amount) AS v
-        FROM payments p WHERE p.voided_at IS NULL GROUP BY 1
-      ),
-      ref AS (
-        SELECT date_trunc('month', r.created_at AT TIME ZONE 'Asia/Dhaka')::date AS m, sum(r.amount) AS v
-        FROM refunds r GROUP BY 1
+        -- Net fee cash: payments − refunds, voids excluded (the fee_cash view).
+        SELECT date_trunc('month', c.at AT TIME ZONE 'Asia/Dhaka')::date AS m, sum(c.amount) AS v
+        FROM fee_cash c GROUP BY 1
       ),
       exp AS (
         SELECT date_trunc('month', e.paid_at AT TIME ZONE 'Asia/Dhaka')::date AS m, sum(e.amount) AS v
@@ -141,12 +138,12 @@ export class ReportsService {
         WHERE status IN ('sending', 'completed') GROUP BY 1
       )
       SELECT to_char(months.m, 'YYYY-MM') AS month,
-        (coalesce(inc.v, 0) - coalesce(ref.v, 0))::numeric(12,2)::text AS income,
+        coalesce(inc.v, 0)::numeric(12,2)::text AS income,
         coalesce(exp.v, 0)::numeric(12,2)::text AS expenses,
         coalesce(sal.v, 0)::numeric(12,2)::text AS salaries,
-        (coalesce(inc.v, 0) - coalesce(ref.v, 0) - coalesce(exp.v, 0) - coalesce(sal.v, 0))::numeric(12,2)::text AS profit
+        (coalesce(inc.v, 0) - coalesce(exp.v, 0) - coalesce(sal.v, 0))::numeric(12,2)::text AS profit
       FROM months
-      LEFT JOIN inc ON inc.m = months.m LEFT JOIN ref ON ref.m = months.m
+      LEFT JOIN inc ON inc.m = months.m
       LEFT JOIN exp ON exp.m = months.m LEFT JOIN sal ON sal.m = months.m
       ORDER BY months.m
     `);
@@ -181,10 +178,10 @@ export class ReportsService {
         count(DISTINCT s.id) FILTER (WHERE s.status = 'active')::int AS students,
         coalesce((SELECT sum(i.amount_due + i.late_fee) FROM invoices i JOIN students s2 ON s2.id = i.student_id
                   WHERE s2.batch = s.batch AND i.due_date >= ${start}::date AND i.due_date < ${end}::date), 0)::numeric(12,2)::text AS billed,
-        coalesce((SELECT sum(p.amount) FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN students s2 ON s2.id = i.student_id
-                  WHERE s2.batch = s.batch AND p.voided_at IS NULL
-                    AND (p.created_at AT TIME ZONE 'Asia/Dhaka')::date >= ${start}::date
-                    AND (p.created_at AT TIME ZONE 'Asia/Dhaka')::date < ${end}::date), 0)::numeric(12,2)::text AS collected,
+        coalesce((SELECT sum(c.amount) FROM fee_cash c
+                  WHERE c.batch = s.batch
+                    AND (c.at AT TIME ZONE 'Asia/Dhaka')::date >= ${start}::date
+                    AND (c.at AT TIME ZONE 'Asia/Dhaka')::date < ${end}::date), 0)::numeric(12,2)::text AS collected,
         coalesce((SELECT sum(i.amount_due + i.late_fee - i.amount_paid) FROM invoices i JOIN students s2 ON s2.id = i.student_id
                   WHERE s2.batch = s.batch AND i.status <> 'paid'), 0)::numeric(12,2)::text AS outstanding
       FROM students s GROUP BY s.batch ORDER BY s.batch

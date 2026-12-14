@@ -78,6 +78,13 @@
       "when": 1797163221016,
       "tag": "0010_refunds_void",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797273861086,
+      "tag": "0011_fee_cash_view",
+      "breakpoints": true
     }
   ]
 }

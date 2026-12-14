@@ -109,7 +109,7 @@ async function StudentDetail({ params }: { params: PageProps<"/students/[id]">["
           </Card>
           <Card>
             <CardHeader><CardTitle className="text-base">Payments</CardTitle></CardHeader>
-            <CardContent><PaymentsCard studentId={student.id} payments={payments} admin={role === "admin"} /></CardContent>
+            <CardContent><PaymentsCard studentId={student.id} payments={payments} canCorrect={role === "staff"} /></CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle className="text-base">Ledger</CardTitle></CardHeader>
