@@ -33,23 +33,23 @@ const SCHEDULES = [
 const jobLabel = (name: string) => SCHEDULES.find((s) => s.name === name)?.label ?? name;
 
 const runColumns: ST_ColumnDef<JobRun>[] = [
-  { accessorKey: "startedAt", header: "Started", Cell: ({ row }) => dateTime(row.original.startedAt) },
-  { accessorKey: "name", header: "Job", Cell: ({ row }) => jobLabel(row.original.name) },
-  { accessorKey: "runKey", header: "Run key" },
-  { accessorKey: "attempt", header: "Attempt" },
+  { accessorKey: "startedAt", header: "Started", size: 160, meta: { priority: 1 }, Cell: ({ row }) => dateTime(row.original.startedAt) },
+  { accessorKey: "name", header: "Job", size: 160, meta: { priority: 0 }, Cell: ({ row }) => jobLabel(row.original.name) },
+  { accessorKey: "runKey", header: "Run key", size: 160, meta: { priority: 6 } },
+  { accessorKey: "attempt", header: "Attempt", size: 90, meta: { priority: 5 } },
   {
     accessorKey: "status",
-    header: "Status",
+    header: "Status", size: 100, meta: { priority: 2 },
     Cell: ({ row }) => (
       <Badge variant={row.original.status === "failed" ? "destructive" : row.original.status === "done" ? "secondary" : "outline"}>
         {row.original.status}
       </Badge>
     ),
   },
-  { accessorKey: "rowsAffected", header: "Rows" },
+  { accessorKey: "rowsAffected", header: "Rows", size: 80, meta: { priority: 4 } },
   {
     accessorKey: "error",
-    header: "Problem",
+    header: "Problem", size: 260, meta: { priority: 3 },
     Cell: ({ row }) =>
       row.original.error ? readable(row.original.error, "This run failed. It is retried automatically up to 3 times.") : "",
   },
@@ -142,8 +142,8 @@ function ActivityList() {
         ) : !list.items.length ? (
           <div className="flex flex-col items-center gap-2 py-10 text-center">
             <Inbox className="size-7 text-muted-foreground" />
-            <p className="font-medium">No background jobs {status ? "here" : "yet"}</p>
-            <p className="text-sm text-muted-foreground">Payroll runs, reports and reminder runs show up here with their progress.</p>
+            <p className="font-medium">{status ? "No jobs with this status" : "No background jobs yet"}</p>
+            <p className="text-sm text-muted-foreground">Payroll runs, report exports and reminder runs appear here with live progress.</p>
           </div>
         ) : (
           list.items.map((j0) => {
@@ -245,7 +245,7 @@ function QueuesPanel() {
               ))}
             </div>
             {!q.jobs.length ? (
-              <p className="text-xs text-muted-foreground">Empty: nothing waiting or recent.</p>
+              <p className="text-xs text-muted-foreground">No pending or recent jobs.</p>
             ) : (
               <ul className="divide-y text-xs">
                 {q.jobs.slice(0, 8).map((j) => (
@@ -324,12 +324,12 @@ function ScheduleAndImports({ canRun }: { canRun: boolean }) {
         </CardContent>
       </Card>
       <Card>
-        <CardHeader><CardTitle className="text-base">Scheduler runs (one row per attempt)</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base">Scheduler history</CardTitle></CardHeader>
         <CardContent>
           {runs === null ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
           ) : (
-            <SortableTable columns={runColumns} data={runs} empty="No scheduled runs yet." />
+            <SortableTable columns={runColumns} data={runs} empty="No scheduled runs recorded yet." />
           )}
         </CardContent>
       </Card>
@@ -350,7 +350,7 @@ function ScheduleRow({ schedule, last, canRun }: { schedule: (typeof SCHEDULES)[
       }
       const { added } = (await res.json()) as { added: boolean };
       if (added) toast.success(`${schedule.label} started`, { description: "It appears under Scheduler runs in a few seconds." });
-      else toast.info(`${schedule.label} already ran for this period`, { description: "Running it again would change nothing." });
+      else toast.info(`${schedule.label} has already run for this period`, { description: "Running it again would have no effect." });
     } catch {
       toast.error(friendly(null));
     } finally {

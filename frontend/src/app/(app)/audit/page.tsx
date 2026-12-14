@@ -13,7 +13,7 @@ export default function AuditLogPage({ searchParams }: PageProps<"/audit">) {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold">Audit log</h1>
-        <p className="text-sm text-muted-foreground">Everything people and background jobs did, including what failed.</p>
+        <p className="text-sm text-muted-foreground">A complete, tamper-evident record of every action taken by users and automated jobs, including failed attempts.</p>
       </div>
       <SectionBoundary title="Audit log">
         <Suspense fallback={<Skeleton className="h-96 w-full" />}>

@@ -81,7 +81,9 @@ export function ExpensesView({ isAdmin }: { isAdmin: boolean }) {
         <div>
           <h1 className="text-2xl font-semibold">Expenses</h1>
           <p className="text-sm text-muted-foreground">
-            {isAdmin ? "Bills and spending. Approve, then mark paid." : "Submit a bill or a purchase with its receipt; an admin approves it."}
+            {isAdmin
+              ? "Review submitted expenses, approve or reject them, and record payments."
+              : "Submit bills and purchases with their receipts for administrator approval."}
           </p>
         </div>
         <NewExpenseDialog
@@ -102,7 +104,7 @@ export function ExpensesView({ isAdmin }: { isAdmin: boolean }) {
       </div>
 
       <Card size="sm">
-        <CardContent className="flex flex-col gap-3">
+        <CardContent className="@container/list flex flex-col gap-3">
           <div className="flex flex-wrap items-end gap-3">
             <div role="tablist" aria-label="Status" className="flex rounded-lg bg-muted p-0.5">
               {STATUSES.map((s) => (
@@ -160,7 +162,7 @@ export function ExpensesView({ isAdmin }: { isAdmin: boolean }) {
           {list.error && <p className="text-sm text-destructive">{list.error}</p>}
 
           {/* Table on wider screens */}
-          <div className="hidden md:block">
+          <div className="hidden @3xl/list:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -169,7 +171,7 @@ export function ExpensesView({ isAdmin }: { isAdmin: boolean }) {
                   <TableHead>Vendor</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Submitted by</TableHead>
+                  <TableHead className="hidden @4xl/list:table-cell">Submitted by</TableHead>
                   <TableHead className="w-10"><Paperclip className="size-3.5" aria-label="Files" /></TableHead>
                 </TableRow>
               </TableHeader>
@@ -178,7 +180,7 @@ export function ExpensesView({ isAdmin }: { isAdmin: boolean }) {
                   Array.from({ length: 6 }, (_, i) => (
                     <TableRow key={i}>
                       {Array.from({ length: 7 }, (_, j) => (
-                        <TableCell key={j}><Skeleton className="h-4" style={{ width: `${[70, 80, 120, 70, 60, 70, 16][j]}px` }} /></TableCell>
+                        <TableCell key={j} className={j === 5 ? "hidden @4xl/list:table-cell" : undefined}><Skeleton className="h-4" style={{ width: `${[70, 80, 120, 70, 60, 70, 16][j]}px` }} /></TableCell>
                       ))}
                     </TableRow>
                   ))}
@@ -195,7 +197,7 @@ export function ExpensesView({ isAdmin }: { isAdmin: boolean }) {
                       <TableCell className="max-w-56 truncate font-medium">{e.vendor}</TableCell>
                       <TableCell className="text-right tabular-nums">{bdt(e.amount)}</TableCell>
                       <TableCell><StatusBadge status={e.deletedAt ? "skipped" : e.status} label={e.deletedAt ? "Deleted" : undefined} /></TableCell>
-                      <TableCell className="text-muted-foreground">{e.submittedBy}</TableCell>
+                      <TableCell className="hidden text-muted-foreground @4xl/list:table-cell">{e.submittedBy}</TableCell>
                       <TableCell className="text-muted-foreground tabular-nums">{e.files || ""}</TableCell>
                     </TableRow>
                   ))}
@@ -204,7 +206,7 @@ export function ExpensesView({ isAdmin }: { isAdmin: boolean }) {
           </div>
 
           {/* Cards on phones */}
-          <ul className="grid gap-2 md:hidden">
+          <ul className="grid gap-2 @3xl/list:hidden">
             {list.loading && Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20 w-full" />)}
             {!list.loading &&
               list.items.map((e) => (
@@ -229,8 +231,10 @@ export function ExpensesView({ isAdmin }: { isAdmin: boolean }) {
               <p className="font-medium">{filtered ? "No expenses match these filters" : "No expenses yet"}</p>
               <p className="max-w-sm text-sm text-muted-foreground">
                 {filtered
-                  ? "Try another status or date range, or clear the filters."
-                  : "Use “New expense” to add an electricity bill, rent or a purchase. Attach the receipt so the admin can approve it."}
+                  ? "Adjust the status or date range, or clear the filters."
+                  : isAdmin
+                    ? "Expenses submitted by staff, and those you record, will appear here for review."
+                    : "Use “New expense” to submit a bill or purchase. Attach the receipt for administrator approval."}
               </p>
             </div>
           )}

@@ -65,7 +65,7 @@ export function ExpenseSheet({
       const updated = await send<ExpenseDetail>(`/api/expenses/${id}/files`, { method: "POST", body: form });
       setE(updated);
       onChanged(updated);
-      toast.success("Files added");
+      toast.success("Receipts uploaded");
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -122,7 +122,7 @@ export function ExpenseSheet({
                 )}
               </h3>
               {e.files.length === 0 ? (
-                <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">No receipt attached.</p>
+                <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">No receipt on file.</p>
               ) : (
                 <ul className="grid gap-1.5">
                   {e.files.map((f) => (
@@ -155,7 +155,7 @@ export function ExpenseSheet({
                   <Step done label={`Approved by ${e.approvedByName ?? "Admin"}`} when={e.approvedAt} />
                 )}
                 {e.status === "paid" && <Step done label={`Paid (${e.paidMethod})`} when={e.paidAt} />}
-                {e.status === "pending" && <Step label="Waiting for an admin to approve" />}
+                {e.status === "pending" && <Step label="Awaiting administrator approval" />}
                 {e.status === "approved" && <Step label="Waiting to be paid" />}
                 {e.deletedAt && <Step done tone="bad" label="Deleted (kept in the records)" when={e.deletedAt} />}
               </ol>
@@ -168,7 +168,7 @@ export function ExpenseSheet({
                     <ConfirmDialog
                       trigger={<Button><Check /> Approve</Button>}
                       title={`Approve ${bdt(e.amount)} to ${e.vendor}?`}
-                      description="It becomes payable. You can still mark it paid later."
+                      description="The expense will be marked payable. Record the payment once it is made."
                       confirmLabel="Approve"
                       onConfirm={() => act("/approve", {}, "Expense approved")}
                     />
@@ -180,7 +180,7 @@ export function ExpenseSheet({
                       destructive
                       onConfirm={async () => {
                         if (reason.trim().length < 3) {
-                          toast.error("Write a short reason first");
+                          toast.error("Please enter a reason.");
                           return false;
                         }
                         return act("/reject", { reason }, "Expense rejected");

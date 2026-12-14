@@ -57,7 +57,8 @@ export class PaymentCorrectionsService {
   ) {}
 
   /** Payments of one student with what was refunded, for the student page. */
-  async forStudent(studentId: string) {
+  /** `batch` null = every batch (admin); staff only see their own students. */
+  async forStudent(studentId: string, batch: string | null = null) {
     const { rows } = await this.db.execute<{
       id: string;
       invoice_id: string;
@@ -78,7 +79,8 @@ export class PaymentCorrectionsService {
         p.voided_at, p.void_reason,
         coalesce((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id), 0)::numeric(12,2)::text AS refunded
       FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN users u ON u.id = p.recorded_by
-      WHERE i.student_id = ${studentId}
+        JOIN students s ON s.id = i.student_id
+      WHERE i.student_id = ${studentId} AND (${batch}::text IS NULL OR s.batch = ${batch})
       ORDER BY p.created_at DESC
     `);
     return rows.map((r) => ({

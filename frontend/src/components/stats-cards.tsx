@@ -13,7 +13,7 @@ export async function StatsCards({ here }: { here: string }) {
     { label: "Active students", value: String(d.activeStudents), icon: Users, tone: "text-sky-600 bg-sky-50", href: "/students", action: "View students" },
     { label: "Invoiced this month", value: bdt(d.invoicedThisMonth), icon: Receipt, tone: "text-violet-600 bg-violet-50", href: "/reports", action: "Batch revenue" },
     { label: "Collected this month", value: bdt(d.collectedThisMonth), icon: HandCoins, tone: "text-emerald-600 bg-emerald-50", href: "/reports", action: "Profit and loss" },
-    { label: "Outstanding", value: bdt(d.outstanding), icon: Banknote, tone: "text-amber-600 bg-amber-50", href: "/reminders", action: "Fee reminders" },
+    { label: "Outstanding", value: bdt(d.outstanding), icon: Banknote, tone: "text-amber-600 bg-amber-50", href: "/staff", action: "Collection by staff" },
     { label: "Overdue invoices", value: String(d.overdueInvoices), icon: AlertTriangle, tone: "text-rose-600 bg-rose-50", href: "/reports", action: "Defaulters list" },
   ];
   return (

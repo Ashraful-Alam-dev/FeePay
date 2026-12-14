@@ -41,7 +41,7 @@ export function RecurringBills({ onGenerated }: { onGenerated: () => void }) {
         method: "POST",
         json: { category: f.get("category"), vendor: f.get("vendor"), amount: String(f.get("amount")).trim(), dueDay: Number(f.get("dueDay")) },
       });
-      toast.success("Monthly bill added. It is created on the 1st of each month.");
+      toast.success("Recurring bill saved. It will be raised on the 1st of each month.");
       setOpen(false);
       void load();
     } catch (err) {

@@ -1,4 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
+import { trace } from '../common/trace';
 import {
   ConflictException,
   Inject,
@@ -89,6 +90,7 @@ export class FeeRemindersService {
   async plan(
     today: string,
     createdBy: string | null = null,
+    batch: string | null = null, // null = every batch (the 08:00 cron)
   ): Promise<{ job: JobRow; queued: number }> {
     const existing = await this.findDaily(today);
     const job =
@@ -124,6 +126,7 @@ export class FeeRemindersService {
         FROM invoices i JOIN students s ON s.id = i.student_id
         WHERE s.status = 'active' AND i.status <> 'paid'
           AND i.amount_due + i.late_fee - i.amount_paid > 0
+          AND (${batch}::text IS NULL OR s.batch = ${batch})
       )
       INSERT INTO fee_reminders (dedupe_key, kind, student_id, invoice_id, "to", amount, due_date, message, job_id)
       SELECT d.invoice_id || ':' || d.kind, d.kind::reminder_kind, d.student_id, d.invoice_id,
@@ -195,6 +198,10 @@ export class FeeRemindersService {
         data: { reminderId: id },
         opts: { ...DELIVER_OPTS, jobId: `rem-${id}${suffix}` },
       })),
+    );
+    trace(
+      'queue',
+      `addBulk reminders/${DELIVER} × ${ids.length} (3 tries, exponential backoff)`,
     );
   }
 

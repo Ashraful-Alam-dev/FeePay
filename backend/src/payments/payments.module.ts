@@ -26,7 +26,7 @@ import {
 } from 'class-validator';
 import type { Response } from 'express';
 import type { AuthUser } from '../auth/auth.types';
-import { CurrentUser, Roles } from '../auth/auth.types';
+import { batchScope, CurrentUser, Roles } from '../auth/auth.types';
 import { DashboardModule } from '../dashboard/dashboard.module';
 import { idempotent } from '../common/idempotency';
 import { RedisService } from '../redis/redis.module';
@@ -145,8 +145,8 @@ class PaymentCorrectionsController {
 
   @Roles('admin', 'staff')
   @Get('students/:id/payments')
-  list(@Param('id', ParseUUIDPipe) id: string) {
-    return this.corrections.forStudent(id);
+  list(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.corrections.forStudent(id, batchScope(user));
   }
 
   /** Needs an Idempotency-Key: a double click must not refund twice. */

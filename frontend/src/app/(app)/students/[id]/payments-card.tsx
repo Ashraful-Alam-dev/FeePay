@@ -85,7 +85,7 @@ function RefundButton({ studentId, payment, max }: { studentId: string; payment:
       disabled={false}
       onConfirm={async () => {
         if (!valid) {
-          toast.error(`Enter an amount up to ${bdt(max)} and a reason.`);
+          toast.error(`Enter an amount of up to ${bdt(max)} and a reason.`);
           return false;
         }
         const r = await refundPayment({ studentId, paymentId: payment.id, amount, method, reason, idempotencyKey: key });
@@ -142,7 +142,7 @@ function VoidButton({ studentId, payment }: { studentId: string; payment: Studen
       destructive
       onConfirm={async () => {
         if (reason.trim().length < 3) {
-          toast.error("Write why it is voided.");
+          toast.error("Enter a reason for voiding this payment.");
           return false;
         }
         const r = await voidPayment({ studentId, paymentId: payment.id, reason });

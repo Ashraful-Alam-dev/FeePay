@@ -47,7 +47,7 @@ export function JobProgressCard({
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.message ?? "Could not retry");
       track(body as JobDetail);
-      toast.info("Retrying the failed items");
+      toast.info("Retrying failed items");
       onRetried?.();
     } catch (e) {
       toast.error((e as Error).message);

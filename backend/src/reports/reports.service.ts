@@ -1,4 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
+import { trace } from '../common/trace';
 import {
   BadRequestException,
   Inject,
@@ -268,6 +269,10 @@ export class ReportsService {
       { jobId: job.id, label: job.title },
       { jobId: `report-${job.id}` },
     );
+    trace(
+      'queue',
+      `add work/${REPORT_JOB} jobId=report-${job.id} "${job.title}"`,
+    );
     return job;
   }
 
@@ -277,6 +282,7 @@ export class ReportsService {
       { jobId: job.id, label: job.title },
       { jobId: `report-${job.id}-r${Date.now()}` },
     );
+    trace('queue', `add work/${REPORT_JOB} retry of ${job.id}`);
   }
 
   /** Worker: build the rows (with progress), write the file, store it, finish the job. */

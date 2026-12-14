@@ -1,4 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
+import { trace } from '../common/trace';
 import {
   BadRequestException,
   ConflictException,
@@ -419,6 +420,10 @@ export class PayrollService {
           jobId: `payroll-${result.job.id}`,
         },
       );
+      trace(
+        'queue',
+        `add work/${CALC_JOB} jobId=payroll-${result.job.id} (${monthName(period)}, ${result.job.total} payslips)`,
+      );
       if (user)
         await this.audit.record({
           actor: user,
@@ -558,6 +563,10 @@ export class PayrollService {
       { jobId: job.id, runId, refs, label: job.title },
       { jobId: `payroll-${job.id}-r${Date.now()}` },
     );
+    trace(
+      'queue',
+      `add work/${CALC_JOB} retry of ${job.id} for ${refs.length} payslip(s)`,
+    );
   }
 
   /**
@@ -655,6 +664,10 @@ export class PayrollService {
         data: { jobId, payslipId: id },
         opts: { ...EMAIL_OPTS, delay, jobId: `payslip-${id}${suffix}` },
       })),
+    );
+    trace(
+      'queue',
+      `addBulk email/${EMAIL_JOB} × ${ids.length}${delay ? ` delayed ${Math.round(delay / 60000)} min` : ''} (3 tries, exponential backoff)`,
     );
   }
 

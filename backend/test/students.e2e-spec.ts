@@ -98,46 +98,63 @@ describe('Students: batch scoping, search, paging (C2)', () => {
       .expect(400);
   });
 
-  it('only admin creates, edits and deactivates students', async () => {
+  it('only staff create, edit and deactivate students, in their own batch', async () => {
     const body = {
       studentCode: 'C-1',
       name: 'Tanvir',
-      batch: 'C',
+      batch: 'A',
       guardianPhone: '01800000000',
       feePlanId: seed.plan.id,
     };
+    // The admin only looks (fees and students are the staff's).
+    await http()
+      .post('/api/students')
+      .set('Cookie', admin)
+      .send(body)
+      .expect(403);
+    // Staff of batch A cannot add to another batch.
     await http()
       .post('/api/students')
       .set('Cookie', staff)
-      .send(body)
+      .send({ ...body, batch: 'C' })
       .expect(403);
     const created = await http()
       .post('/api/students')
-      .set('Cookie', admin)
+      .set('Cookie', staff)
       .send(body)
       .expect(201);
     await http()
       .post('/api/students')
-      .set('Cookie', admin)
+      .set('Cookie', staff)
       .send(body)
       .expect(409);
     await http()
       .patch(`/api/students/${created.body.id}`)
-      .set('Cookie', admin)
+      .set('Cookie', staff)
       .send({ name: 'Tanvir H' })
       .expect(200);
+    // ...nor move one out of it, nor touch another batch's student.
+    await http()
+      .patch(`/api/students/${created.body.id}`)
+      .set('Cookie', staff)
+      .send({ batch: 'B' })
+      .expect(403);
+    await http()
+      .post(`/api/students/${seed.studentB.id}/deactivate`)
+      .set('Cookie', staff)
+      .expect(404);
     const off = await http()
       .post(`/api/students/${created.body.id}/deactivate`)
-      .set('Cookie', admin)
+      .set('Cookie', staff)
       .expect(200);
     expect(off.body.status).toBe('inactive');
     await http()
       .post(`/api/students/${created.body.id}/activate`)
-      .set('Cookie', staff)
+      .set('Cookie', admin)
       .expect(403);
     const on = await http()
       .post(`/api/students/${created.body.id}/activate`)
-      .set('Cookie', admin)
+      .set('Cookie', staff)
       .expect(200);
     expect(on.body.status).toBe('active');
   });

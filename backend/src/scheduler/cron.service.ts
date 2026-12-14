@@ -1,4 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
+import { trace } from '../common/trace';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import type { Queue } from 'bullmq';
@@ -71,6 +72,7 @@ export class CronService {
    * only the first adds the job (D-033). The deterministic jobId is the second guard.
    */
   async add(job: ScheduledJob) {
+    trace('cron', `fired ${job.name} → jobId=${job.jobId}`);
     let token: string | null = null;
     try {
       token = await this.redis.lock(`cron:${job.jobId}`, 10 * 60_000);
@@ -86,8 +88,13 @@ export class CronService {
       );
       return;
     }
-    await this.queue.add(job.name, job.data, { jobId: job.jobId });
-    this.logger.log(`cron added ${job.name} jobId=${job.jobId}`);
+    const added = await this.queue.add(job.name, job.data, {
+      jobId: job.jobId,
+    });
+    trace(
+      'queue',
+      `add scheduled/${job.name} jobId=${job.jobId} (BullMQ ignores a jobId it already has) state=${await added.getState()}`,
+    );
     // The lock is left to expire, so a second instance a few seconds late also skips.
   }
 }

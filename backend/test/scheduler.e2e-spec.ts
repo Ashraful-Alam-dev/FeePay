@@ -12,8 +12,18 @@ import { CronService } from '../src/scheduler/cron.service';
 import { JobRunsService } from '../src/scheduler/job-runs.service';
 import { LateFeesService } from '../src/scheduler/late-fees.service';
 import { ScheduledProcessor } from '../src/scheduler/scheduled.processor';
-import { feeRemindersJob, invoicesJob, lateFeesJob } from '../src/scheduler/scheduled-jobs';
-import { createTestApp, login, resetDb, resetQueues, seedBasics } from './helpers';
+import {
+  feeRemindersJob,
+  invoicesJob,
+  lateFeesJob,
+} from '../src/scheduler/scheduled-jobs';
+import {
+  createTestApp,
+  login,
+  resetDb,
+  resetQueues,
+  seedBasics,
+} from './helpers';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 
@@ -40,21 +50,36 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
     await invoicesSvc.generateForPeriod('2026-11-01'); // due 2026-11-10, 1,000 BDT + 100 late fee
   });
 
-  const lateFeeRows = () => db.select().from(ledgerEntries).where(eq(ledgerEntries.type, 'late_fee'));
+  const lateFeeRows = () =>
+    db.select().from(ledgerEntries).where(eq(ledgerEntries.type, 'late_fee'));
 
   it('"today" is the Dhaka date: 2026-12-09T19:30Z is already 2026-12-10', () => {
     const now = new Date('2026-12-09T19:30:00Z');
-    expect(lateFeesJob(now)).toEqual({ name: 'apply-late-fees', data: { today: '2026-12-10' }, jobId: 'late-fees-2026-12-10' });
-    expect(feeRemindersJob(now)).toEqual({ name: 'fee-reminders', data: { today: '2026-12-10' }, jobId: 'fee-reminders-2026-12-10' });
-    expect(invoicesJob(new Date('2026-11-30T18:30:00Z')).jobId).toBe('invoices-2026-12'); // 00:30 Dec 1 in Dhaka
+    expect(lateFeesJob(now)).toEqual({
+      name: 'apply-late-fees',
+      data: { today: '2026-12-10' },
+      jobId: 'late-fees-2026-12-10',
+    });
+    expect(feeRemindersJob(now)).toEqual({
+      name: 'fee-reminders',
+      data: { today: '2026-12-10' },
+      jobId: 'fee-reminders-2026-12-10',
+    });
+    expect(invoicesJob(new Date('2026-11-30T18:30:00Z')).jobId).toBe(
+      'invoices-2026-12',
+    ); // 00:30 Dec 1 in Dhaka
   });
 
   it('the date comes from the payload, so the DB session time zone (UTC on Neon) does not matter', async () => {
-    const { rows } = await db.execute<{ tz: string }>(sql`SELECT current_setting('TimeZone') AS tz`);
+    const { rows } = await db.execute<{ tz: string }>(
+      sql`SELECT current_setting('TimeZone') AS tz`,
+    );
     expect(['GMT', 'UTC', 'Etc/UTC']).toContain(rows[0].tz);
     // Due 2026-11-10. At 2026-11-10T19:30Z the UTC date is still the 10th (not late),
     // but in Dhaka it is already 01:30 on the 11th: the fee is due.
-    const { today } = lateFeesJob(new Date('2026-11-10T19:30:00Z')).data as { today: string };
+    const { today } = lateFeesJob(new Date('2026-11-10T19:30:00Z')).data as {
+      today: string;
+    };
     expect((await lateFees.apply(today)).updated).toBe(2);
   });
 
@@ -65,13 +90,19 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
     expect((await lateFees.apply('2026-11-12')).updated).toBe(0);
     const rows = await lateFeeRows();
     expect(rows.map((r) => r.amount)).toEqual(['100.00', '100.00']);
-    const [inv] = await db.select().from(invoices).where(eq(invoices.studentId, seed.studentA.id));
+    const [inv] = await db
+      .select()
+      .from(invoices)
+      .where(eq(invoices.studentId, seed.studentA.id));
     expect(inv).toMatchObject({ status: 'overdue', lateFee: '100.00' });
   });
 
   it('a partial payment on an overdue invoice keeps it overdue; no second fee is added', async () => {
     await lateFees.apply('2026-11-11');
-    const [inv] = await db.select().from(invoices).where(eq(invoices.studentId, seed.studentA.id));
+    const [inv] = await db
+      .select()
+      .from(invoices)
+      .where(eq(invoices.studentId, seed.studentA.id));
     const staff = await login(app, 'staff.a@test.local');
     const pay = (amount: string) =>
       request(app.getHttpServer())
@@ -80,24 +111,23 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
         .set('Idempotency-Key', randomUUID())
         .send({ invoiceId: inv.id, amount, method: 'nagad' });
 
-    expect((await pay('400').expect(201)).body.invoice).toMatchObject({ status: 'overdue', remaining: '700.00' });
+    expect((await pay('400').expect(201)).body.invoice).toMatchObject({
+      status: 'overdue',
+      remaining: '700.00',
+    });
     await lateFees.apply('2026-11-12');
     expect(await lateFeeRows()).toHaveLength(2); // still one per invoice
-    expect((await pay('700').expect(201)).body.invoice).toMatchObject({ status: 'paid', remaining: '0.00' });
+    expect((await pay('700').expect(201)).body.invoice).toMatchObject({
+      status: 'paid',
+      remaining: '0.00',
+    });
   });
 
   it('processor: one job_runs row per attempt, failed attempts recorded', async () => {
     const reminders = {} as never; // fee reminders have their own tests (reminders.e2e-spec)
-    const processor = new ScheduledProcessor(invoicesSvc, lateFees, reminders, {} as never, {} as never, {} as never, runs, new AuditService(db));
-    const job = (name: string, data: object, jobId: string, attemptsMade = 0) =>
-      ({ name, data, id: jobId, attemptsMade }) as unknown as Job;
-
-    expect(await processor.process(job('generate-invoices', { period: '2026-12-01' }, 'invoices-2026-12'))).toBe(2);
-    expect(await processor.process(job('generate-invoices', { period: '2026-12-01' }, 'invoices-2026-12', 1))).toBe(0);
-
-    const broken = new ScheduledProcessor(
+    const processor = new ScheduledProcessor(
       invoicesSvc,
-      { apply: () => Promise.reject(new Error('db timeout')) } as unknown as LateFeesService,
+      lateFees,
       reminders,
       {} as never,
       {} as never,
@@ -105,10 +135,47 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
       runs,
       new AuditService(db),
     );
-    await expect(broken.process(job('apply-late-fees', { today: '2026-12-11' }, 'late-fees-2026-12-11'))).rejects.toThrow();
+    const job = (name: string, data: object, jobId: string, attemptsMade = 0) =>
+      ({ name, data, id: jobId, attemptsMade }) as unknown as Job;
+
+    expect(
+      await processor.process(
+        job('generate-invoices', { period: '2026-12-01' }, 'invoices-2026-12'),
+      ),
+    ).toBe(2);
+    expect(
+      await processor.process(
+        job(
+          'generate-invoices',
+          { period: '2026-12-01' },
+          'invoices-2026-12',
+          1,
+        ),
+      ),
+    ).toBe(0);
+
+    const broken = new ScheduledProcessor(
+      invoicesSvc,
+      {
+        apply: () => Promise.reject(new Error('db timeout')),
+      } as unknown as LateFeesService,
+      reminders,
+      {} as never,
+      {} as never,
+      {} as never,
+      runs,
+      new AuditService(db),
+    );
+    await expect(
+      broken.process(
+        job('apply-late-fees', { today: '2026-12-11' }, 'late-fees-2026-12-11'),
+      ),
+    ).rejects.toThrow();
 
     const rows = await db.select().from(jobRuns).orderBy(jobRuns.startedAt);
-    expect(rows.map((r) => [r.runKey, r.attempt, r.status, r.rowsAffected])).toEqual([
+    expect(
+      rows.map((r) => [r.runKey, r.attempt, r.status, r.rowsAffected]),
+    ).toEqual([
       ['invoices-2026-12', 1, 'done', 2],
       ['invoices-2026-12', 2, 'done', 0],
       ['late-fees-2026-12-11', 1, 'failed', null],
@@ -125,7 +192,9 @@ describe('Scheduled jobs: late fees, reminders, job_runs, cron keys (C4)', () =>
     const now = new Date('2026-12-10T19:00:00Z'); // 01:00 Dhaka on Dec 11
     await Promise.all([a.add(lateFeesJob(now)), b.add(lateFeesJob(now))]);
     const redis = app.get(RedisService);
-    expect(await redis.client.exists(redis.key('lock:cron:late-fees-2026-12-11'))).toBe(1); // the lock
+    expect(
+      await redis.client.exists(redis.key('lock:cron:late-fees-2026-12-11')),
+    ).toBe(1); // the lock
     const counts = await queue.getJobCounts();
     expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(1);
     expect(await queue.getJob('late-fees-2026-12-11')).toBeDefined();

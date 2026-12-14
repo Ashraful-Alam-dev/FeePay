@@ -5,7 +5,7 @@ import { eq, sql } from 'drizzle-orm';
 import { AuditService } from '../audit/audit.service';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
-import { feePlans, importJobs } from '../db/schema';
+import { feePlans, importJobs, users } from '../db/schema';
 import { CSV_HEADER } from './csv-format';
 import { FileStore } from './file-store';
 
@@ -64,8 +64,24 @@ export class ImportRunner {
         await this.db
           .select({ id: feePlans.id, name: feePlans.name })
           .from(feePlans)
-      ).map((p) => [p.name.toLowerCase(), p.id]),
+      ).flatMap((p) => {
+        const name = p.name.toLowerCase();
+        // "Monthly Standard" is also accepted as plain "Standard" (how the app shows it).
+        const short = name.replace(/^monthly\s+/, '');
+        return short === name
+          ? [[name, p.id] as const]
+          : [[name, p.id] as const, [short, p.id] as const];
+      }),
     );
+
+    // A staff member's list may only hold their own batch (null = no limit).
+    const [uploader] = job.createdBy
+      ? await this.db
+          .select({ role: users.role, batch: users.batch })
+          .from(users)
+          .where(eq(users.id, job.createdBy))
+      : [];
+    const onlyBatch = uploader?.role === 'staff' ? uploader.batch : null;
 
     let stream;
     try {
@@ -91,7 +107,7 @@ export class ImportRunner {
 
     const flush = async () => {
       if (batch.length === 0) return;
-      const { valid, invalid } = this.validate(batch, plans);
+      const { valid, invalid } = this.validate(batch, plans, onlyBatch);
       if (valid.length > 0) {
         await this.db.execute(sql`
           INSERT INTO students (student_code, name, batch, guardian_phone, fee_plan_id)
@@ -100,6 +116,7 @@ export class ImportRunner {
           ON CONFLICT (student_code) DO UPDATE
             SET name = EXCLUDED.name, batch = EXCLUDED.batch,
                 guardian_phone = EXCLUDED.guardian_phone, fee_plan_id = EXCLUDED.fee_plan_id
+            WHERE ${onlyBatch}::text IS NULL OR students.batch = ${onlyBatch}
         `);
       }
       processed += batch.length;
@@ -143,6 +160,7 @@ export class ImportRunner {
   private validate(
     batch: { line: number; row: Row }[],
     plans: Map<string, string>,
+    onlyBatch: string | null = null,
   ) {
     const byCode = new Map<
       string,
@@ -163,13 +181,15 @@ export class ImportRunner {
           ? 'name is required (max 100 characters)'
           : !/^[A-Za-z0-9]{1,10}$/.test(row.batch ?? '')
             ? 'batch must be 1-10 letters or digits'
-            : !/^01\d{9}$/.test(row.guardian_phone ?? '')
-              ? 'guardian_phone must look like 01XXXXXXXXX'
-              : !plans.has((row.fee_plan ?? '').toLowerCase())
-                ? `unknown fee_plan "${row.fee_plan ?? ''}"`
-                : byCode.has(code)
-                  ? 'duplicate student_code in the same file'
-                  : null;
+            : onlyBatch && row.batch !== onlyBatch
+              ? `batch must be ${onlyBatch} (your batch)`
+              : !/^01\d{9}$/.test(row.guardian_phone ?? '')
+                ? 'guardian_phone must look like 01XXXXXXXXX'
+                : !plans.has((row.fee_plan ?? '').toLowerCase())
+                  ? `unknown fee_plan "${row.fee_plan ?? ''}"`
+                  : byCode.has(code)
+                    ? 'duplicate student_code in the same file'
+                    : null;
       if (problem) {
         invalid.push({ line, studentCode: code, error: problem });
         continue;

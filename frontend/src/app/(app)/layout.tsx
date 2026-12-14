@@ -48,5 +48,5 @@ async function Nav() {
 async function User() {
   const user = await currentUser();
   if (!user) return null;
-  return <UserBadge name={personName(user.email)} detail={user.role === "admin" ? "Admin · all batches" : `Staff · batch ${user.batch}`} />;
+  return <UserBadge name={personName(user.email)} detail={user.role === "admin" ? "Administrator · All batches" : `Staff · Batch ${user.batch}`} />;
 }

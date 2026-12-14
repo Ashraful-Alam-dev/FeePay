@@ -5,7 +5,10 @@ import { JobsView } from "./jobs-view";
 export default function JobsPage() {
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Jobs</h1>
+      <div>
+        <h1 className="text-2xl font-semibold">Background jobs</h1>
+        <p className="text-sm text-muted-foreground">Status and history of scheduled and on-demand processing: invoicing, imports, reminders, payroll and reports.</p>
+      </div>
       {/* The role comes from the cookie, which is request data, so it streams in. */}
       <Suspense fallback={<JobsView canRun={false} />}>
         <JobsSection />

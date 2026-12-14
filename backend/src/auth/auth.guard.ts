@@ -57,7 +57,9 @@ export class AuthGuard implements CanActivate {
       throw new ForbiddenException(
         roles.length === 1 && roles[0] === 'admin'
           ? 'Only an admin can do this.'
-          : "Your role can't do this.",
+          : roles.length === 1 && roles[0] === 'staff'
+            ? 'Only staff can do this.'
+            : "Your role can't do this.",
       );
     }
     return true;

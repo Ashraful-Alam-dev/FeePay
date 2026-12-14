@@ -13,9 +13,9 @@ export default function StaffPerformancePage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Staff performance</h1>
+        <h1 className="text-2xl font-semibold">Collection performance</h1>
         <p className="text-sm text-muted-foreground">
-          How much of each batch&apos;s bill for this month is paid, and what each staff member recorded.
+          Monthly collection rate per batch and the payments each staff member has recorded.
         </p>
       </div>
       <SectionBoundary title="Staff performance">

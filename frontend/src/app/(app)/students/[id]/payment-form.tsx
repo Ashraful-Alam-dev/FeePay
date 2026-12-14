@@ -49,7 +49,7 @@ export function PaymentForm({ studentId, invoices }: { studentId: string; invoic
   const [reading, startReading] = useTransition();
   const fileRef = useRef<HTMLInputElement>(null);
 
-  if (invoices.length === 0) return <p className="text-sm text-muted-foreground">Nothing to pay. All invoices are paid.</p>;
+  if (invoices.length === 0) return <p className="text-sm text-muted-foreground">No outstanding invoices. This account is fully settled.</p>;
 
   const selected = invoices.find((i) => i.id === invoiceId) ?? invoices[0];
   const changed = (fn: () => void) => () => {
@@ -135,7 +135,7 @@ export function PaymentForm({ studentId, invoices }: { studentId: string; invoic
           onChange={(e) => fillFromScreenshot(e.target.files?.[0])}
         />
         <p className="text-xs text-muted-foreground">
-          {reading ? "Reading the screenshot…" : "A bKash, Nagad or bank receipt fills in the amount, method and TrxID. Nothing is paid until you record it."}
+          {reading ? "Reading the screenshot…" : "Upload a bKash, Nagad or bank receipt to fill in the amount, method and transaction ID automatically. No payment is recorded until you confirm."}
         </p>
         {scan && <p role="status" className={`text-xs ${scan.ok ? "text-emerald-700" : "text-destructive"}`}>{scan.message}</p>}
       </div>
@@ -184,7 +184,7 @@ export function PaymentForm({ studentId, invoices }: { studentId: string; invoic
             value={trxId}
             onChange={(e) => changed(() => setTrxId(e.target.value.trim().toUpperCase()))()}
           />
-          <p className="text-xs text-muted-foreground">One screenshot pays one due: a TrxID can be used only once, for any student.</p>
+          <p className="text-xs text-muted-foreground">Each transaction ID can be applied once only, across all students.</p>
         </div>
       )}
       {over > BigInt(0) && (

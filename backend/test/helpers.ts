@@ -113,7 +113,12 @@ export async function seedBasics(db: Db) {
     .returning();
   const [admin] = await db
     .insert(users)
-    .values({ id: ADMIN_ID, email: 'admin@test.local', passwordHash: hash, role: 'admin' })
+    .values({
+      id: ADMIN_ID,
+      email: 'admin@test.local',
+      passwordHash: hash,
+      role: 'admin',
+    })
     .returning();
   const [staffA] = await db
     .insert(users)

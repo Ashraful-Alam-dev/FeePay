@@ -45,7 +45,7 @@ export function EmployeesCard({ onChanged }: { onChanged: () => void }) {
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
         <div>
           <CardTitle className="text-base">Employees</CardTitle>
-          <CardDescription>Active people are added to each new month&apos;s sheet. Payslips go to their email.</CardDescription>
+          <CardDescription>Active employees are included in each month&apos;s payroll. Payslips are emailed to them.</CardDescription>
         </div>
         <EmployeeDialog onSaved={changed} />
       </CardHeader>
@@ -56,14 +56,15 @@ export function EmployeesCard({ onChanged }: { onChanged: () => void }) {
           <div className="flex flex-col items-center gap-2 py-10 text-center">
             <UserRound className="size-7 text-muted-foreground" />
             <p className="font-medium">No employees yet</p>
-            <p className="text-sm text-muted-foreground">Add teachers and staff to run payroll for them.</p>
+            <p className="text-sm text-muted-foreground">Add teaching and administrative staff to include them in payroll.</p>
           </div>
         ) : (
+          <div className="@container/list">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Email</TableHead>
+                <TableHead className="hidden @2xl/list:table-cell">Email</TableHead>
                 <TableHead>Salary</TableHead>
                 <TableHead>On payroll</TableHead>
                 <TableHead className="w-12" />
@@ -75,8 +76,9 @@ export function EmployeesCard({ onChanged }: { onChanged: () => void }) {
                   <TableCell>
                     <p className="font-medium">{e.name}</p>
                     <p className="text-xs text-muted-foreground">{e.designation}</p>
+                    <p className="text-xs text-muted-foreground @2xl/list:hidden">{e.email}</p>
                   </TableCell>
-                  <TableCell className="text-sm">{e.email}</TableCell>
+                  <TableCell className="hidden text-sm @2xl/list:table-cell">{e.email}</TableCell>
                   <TableCell className="text-sm">
                     <Badge variant="outline" className="mr-2">{SALARY_TYPES[e.salaryType]}</Badge>
                     {bdt(e.rate)}
@@ -91,6 +93,7 @@ export function EmployeesCard({ onChanged }: { onChanged: () => void }) {
               ))}
             </TableBody>
           </Table>
+          </div>
         )}
       </CardContent>
     </Card>

@@ -43,7 +43,7 @@ export interface ST_TableHeadCellProps<TData extends ST_RowData>
 }
 
 const headCellVariants = cva(
-  'group/th border-b p-0 text-sm font-medium text-muted-foreground align-middle overflow-visible',
+  'group/th border-b bg-muted/50 p-0 text-xs font-medium uppercase tracking-wide text-muted-foreground align-middle overflow-visible',
 );
 
 export const ST_TableHeadCell = <TData extends ST_RowData>({

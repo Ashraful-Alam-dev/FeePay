@@ -9,6 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
+import { trace } from '../common/trace';
 
 export const REDIS = Symbol('REDIS');
 
@@ -43,6 +44,10 @@ export class RedisService implements OnModuleDestroy {
   async getJson<T>(k: string): Promise<T | null> {
     try {
       const raw = await this.client.get(this.key(k));
+      trace(
+        'redis',
+        `GET ${k} → ${raw ? `HIT (${raw.length} bytes)` : 'MISS'}`,
+      );
       return raw ? (JSON.parse(raw) as T) : null;
     } catch (err) {
       this.logger.warn(`cache get ${k} failed: ${(err as Error).message}`);
@@ -58,6 +63,7 @@ export class RedisService implements OnModuleDestroy {
         'EX',
         ttlSeconds,
       );
+      trace('redis', `SET ${k} EX ${ttlSeconds}s`);
     } catch (err) {
       this.logger.warn(`cache set ${k} failed: ${(err as Error).message}`);
     }
@@ -79,6 +85,7 @@ export class RedisService implements OnModuleDestroy {
         cursor = next;
         if (keys.length) removed += await this.client.del(...keys);
       } while (cursor !== '0');
+      trace('redis', `SCAN+DEL ${pattern} → ${removed} key(s) removed`);
     } catch (err) {
       this.logger.warn(
         `cache clear ${pattern} failed: ${(err as Error).message}`,
@@ -102,6 +109,10 @@ export class RedisService implements OnModuleDestroy {
       ttlMs,
       'NX',
     );
+    trace(
+      'redis',
+      `LOCK ${name} (${ttlMs / 1000}s) → ${ok === 'OK' ? 'acquired' : 'held by someone else'}`,
+    );
     return ok === 'OK' ? token : null;
   }
 
@@ -113,6 +124,7 @@ export class RedisService implements OnModuleDestroy {
       this.key(`lock:${name}`),
       token,
     );
+    trace('redis', `UNLOCK ${name}`);
   }
 
   // ---------- rate limiting ----------
@@ -136,6 +148,10 @@ export class RedisService implements OnModuleDestroy {
         .exec();
       const count = Number(results?.[0]?.[1] ?? 0);
       const ttl = Number(results?.[2]?.[1] ?? windowMs);
+      trace(
+        'redis',
+        `RATE ${name} → ${count}/${limit}${count > limit ? ' BLOCKED' : ''} (window resets in ${Math.ceil(Math.max(ttl, 0) / 1000)}s)`,
+      );
       return { allowed: count <= limit, retryAfterMs: Math.max(ttl, 0), count };
     } catch (err) {
       this.logger.warn(`rate limit ${name} skipped: ${(err as Error).message}`);
@@ -172,7 +188,10 @@ export class RedisService implements OnModuleDestroy {
       24 * 3600,
       'NX',
     );
-    if (claimed === 'OK') return { state: 'new' };
+    if (claimed === 'OK') {
+      trace('redis', `IDEM claim ${scope} key=${key} → new`);
+      return { state: 'new' };
+    }
     const raw = await this.client.get(k);
     const stored = raw
       ? (JSON.parse(raw) as {
@@ -182,9 +201,18 @@ export class RedisService implements OnModuleDestroy {
         })
       : null;
     if (!stored) return this.idemClaim(scope, userId, key, body); // expired meanwhile
-    if (stored.hash !== hash) return { state: 'mismatch' };
-    if (stored.status === 'done' && stored.response)
-      return { state: 'done', response: stored.response };
+    const state =
+      stored.hash !== hash
+        ? 'mismatch'
+        : stored.status === 'done' && stored.response
+          ? 'done'
+          : 'busy';
+    trace(
+      'redis',
+      `IDEM claim ${scope} key=${key} → ${state === 'done' ? 'replay stored response' : state}`,
+    );
+    if (state === 'mismatch') return { state };
+    if (state === 'done') return { state, response: stored.response! };
     return { state: 'busy' };
   }
 
@@ -204,17 +232,23 @@ export class RedisService implements OnModuleDestroy {
       'EX',
       24 * 3600,
     );
+    trace('redis', `IDEM done ${scope} key=${key} (kept 24h)`);
   }
 
   async idemAbort(scope: string, userId: string, key: string) {
     await this.client.del(this.key(`idem:${scope}:${userId}:${key}`));
+    trace('redis', `IDEM abort ${scope} key=${key} (freed for a retry)`);
   }
 
   // ---------- events (job progress → SSE) ----------
 
   async publish(channel: string, message: unknown) {
     try {
-      await this.client.publish(this.key(channel), JSON.stringify(message));
+      const n = await this.client.publish(
+        this.key(channel),
+        JSON.stringify(message),
+      );
+      trace('redis', `PUBLISH ${channel} → ${n} subscriber(s)`);
     } catch (err) {
       this.logger.warn(`publish ${channel} failed: ${(err as Error).message}`);
     }

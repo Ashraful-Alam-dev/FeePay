@@ -94,7 +94,7 @@ export function FinanceReports() {
             <Card className="lg:col-span-2">
               <CardHeader>
                 <CardTitle className="text-base">Last 6 months</CardTitle>
-                <CardDescription>Income against bills and salaries</CardDescription>
+                <CardDescription>Fee income against expenses and payroll</CardDescription>
               </CardHeader>
               <CardContent>
                 <ChartContainer config={chartConfig} className="h-64 w-full">
@@ -117,7 +117,7 @@ export function FinanceReports() {
               </CardHeader>
               <CardContent>
                 {!data.expenseByCategory.length ? (
-                  <p className="py-6 text-center text-sm text-muted-foreground">No bills paid this month.</p>
+                  <p className="py-6 text-center text-sm text-muted-foreground">No expenses were paid this month.</p>
                 ) : (
                   <ul className="flex flex-col gap-2 text-sm">
                     {data.expenseByCategory.map((x) => (
@@ -136,14 +136,14 @@ export function FinanceReports() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Revenue by batch</CardTitle>
-                <CardDescription>Billed = invoices due in {monthLabel(`${month}-01`)}; collected = paid that month</CardDescription>
+                <CardDescription>Billed: invoices due in {monthLabel(`${month}-01`)}. Collected: payments received in the same month.</CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="@container/list">
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Batch</TableHead>
-                      <TableHead className="text-right">Billed</TableHead>
+                      <TableHead className="hidden text-right @md/list:table-cell">Billed</TableHead>
                       <TableHead className="text-right">Collected</TableHead>
                       <TableHead className="text-right">Rate</TableHead>
                     </TableRow>
@@ -152,7 +152,7 @@ export function FinanceReports() {
                     {data.batches.map((b) => (
                       <TableRow key={b.batch}>
                         <TableCell>{b.batch} <span className="text-xs text-muted-foreground">· {b.students} students</span></TableCell>
-                        <TableCell className="text-right tabular-nums">{bdt(b.billed)}</TableCell>
+                        <TableCell className="hidden text-right tabular-nums @md/list:table-cell">{bdt(b.billed)}</TableCell>
                         <TableCell className="text-right tabular-nums">{bdt(b.collected)}</TableCell>
                         <TableCell className="text-right tabular-nums">{b.rate === null ? "—" : `${b.rate}%`}</TableCell>
                       </TableRow>
@@ -163,7 +163,7 @@ export function FinanceReports() {
             </Card>
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Defaulters</CardTitle>
+                <CardTitle className="text-base">Overdue accounts</CardTitle>
                 <CardDescription>
                   {data.defaulters.count} students owe {bdt(data.defaulters.owed)} overdue
                 </CardDescription>
@@ -228,7 +228,7 @@ function GenerateReport({ defaultTo }: { defaultTo: string }) {
       const job = await send<Job>("/api/reports/finance/generate", { method: "POST", json: { kind, format, from, to } });
       track(job);
       setJobIds((ids) => [job.id, ...ids.filter((i) => i !== job.id)].slice(0, 5));
-      toast.info("Building your report", { description: "You can leave this page; the bell tells you when it is ready." });
+      toast.info("Preparing your report", { description: "You may leave this page. A notification will appear when the report is ready." });
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -237,8 +237,8 @@ function GenerateReport({ defaultTo }: { defaultTo: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Download a full report</CardTitle>
-        <CardDescription>Built in the background as CSV (for Excel) or PDF. Kept for 7 days.</CardDescription>
+        <CardTitle className="text-base">Export full report</CardTitle>
+        <CardDescription>Generated in the background as CSV (Excel-compatible) or PDF. Available for 7 days.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end gap-3">

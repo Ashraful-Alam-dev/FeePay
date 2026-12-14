@@ -21,7 +21,10 @@ export class InvoicesService {
    * Safe to rerun: the UNIQUE index plus ON CONFLICT DO NOTHING means a second run
    * inserts nothing, and as one statement the invoices and ledger rows land together.
    */
-  async generateForPeriod(period: string): Promise<{ created: number }> {
+  async generateForPeriod(
+    period: string,
+    batch: string | null = null, // null = every batch (the monthly cron)
+  ): Promise<{ created: number }> {
     if (!/^\d{4}-\d{2}-01$/.test(period)) {
       throw new BadRequestException(
         'period must be the first day of a month, e.g. 2026-12-01',
@@ -33,7 +36,7 @@ export class InvoicesService {
         SELECT s.id, ${period}::date, fp.amount, ${period}::date + (fp.due_day - 1)
         FROM students s
         JOIN fee_plans fp ON fp.id = s.fee_plan_id
-        WHERE s.status = 'active'
+        WHERE s.status = 'active' AND (${batch}::text IS NULL OR s.batch = ${batch})
         ON CONFLICT (student_id, period) WHERE fee_type = 'tuition' DO NOTHING
         RETURNING id, student_id, amount_due
       )

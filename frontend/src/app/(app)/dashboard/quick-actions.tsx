@@ -1,6 +1,6 @@
 "use client";
 
-import { BellRing, FileBarChart, Receipt, Wallet } from "lucide-react";
+import { Trophy, FileBarChart, Receipt, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useActiveJob } from "@/components/jobs/jobs-provider";
@@ -23,13 +23,12 @@ export function QuickActions() {
       .catch(() => undefined);
   }, []);
   const payroll = useActiveJob("payroll.");
-  const reminders = useActiveJob("reminders.daily");
   const report = useActiveJob("report.generate");
 
   const actions = [
     { href: "/expenses?status=pending", icon: Receipt, title: "Approve expenses", text: "Bills staff submitted", badge: pending ? `${pending} waiting` : null, busy: false },
     { href: `/payroll/${thisMonth()}`, icon: Wallet, title: "Run payroll", text: "Sheet, payslips, emails", badge: null, busy: !!payroll },
-    { href: "/reminders", icon: BellRing, title: "Fee reminders", text: "Outbox and today's run", badge: null, busy: !!reminders },
+    { href: "/staff", icon: Trophy, title: "Staff collection", text: "Who collected what, by batch", badge: null, busy: false },
     { href: "/reports", icon: FileBarChart, title: "Finance reports", text: "P&L, batches, defaulters", badge: null, busy: !!report },
   ];
   return (

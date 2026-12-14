@@ -1,4 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
+import { trace } from '../common/trace';
 import {
   Inject,
   Injectable,
@@ -47,6 +48,10 @@ export class ReconcileService implements OnApplicationBootstrap {
     }
     for (const job of [invoicesJob(now), lateFeesJob(now)]) {
       await this.scheduled.add(job.name, job.data, { jobId: job.jobId });
+      trace(
+        'queue',
+        `add scheduled/${job.name} jobId=${job.jobId} (start-up catch-up)`,
+      );
     }
     this.logger.log(
       `reconcile: re-added ${unfinished.length} import(s), ${invoicesJob(now).jobId}, ${lateFeesJob(now).jobId}`,

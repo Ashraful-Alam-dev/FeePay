@@ -1,4 +1,5 @@
 import { Global, Inject, Injectable, Logger, Module } from '@nestjs/common';
+import { trace } from '../common/trace';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
@@ -51,6 +52,10 @@ export class JobsService {
         .insert(jobItems)
         .values(input.items.map((i) => ({ jobId: job.id, ...i })));
     }
+    trace(
+      'job',
+      `created "${job.title}" id=${job.id} type=${job.type} items=${input.items?.length ?? 0} → status queued`,
+    );
     await this.emit(job);
     return job;
   }
@@ -186,6 +191,10 @@ export class JobsService {
       .set({ status: 'pending', error: null, updatedAt: new Date() })
       .where(and(eq(jobItems.jobId, id), eq(jobItems.status, 'failed')))
       .returning({ ref: jobItems.ref });
+    trace(
+      'job',
+      `retry failed items of ${id}: ${rows.length} reset to pending`,
+    );
     if (rows.length) {
       await this.update(id, {
         status: 'running',
@@ -218,6 +227,11 @@ export class JobsService {
   }
 
   private async emit(job: JobRow) {
+    if (job.status !== 'queued')
+      trace(
+        'job',
+        `"${job.title}" ${job.status} ${job.processed}/${job.total} ${job.unit}${job.failed ? `, ${job.failed} failed` : ''} (${job.progress}%)${job.error && job.status === 'failed' ? ` — ${job.error}` : ''}`,
+      );
     await this.redis.publish(JOB_EVENTS, { kind: 'job', job });
   }
 

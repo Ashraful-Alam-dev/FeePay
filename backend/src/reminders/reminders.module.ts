@@ -39,6 +39,8 @@ class ListQuery {
   @IsOptional() @IsUUID() job?: string;
 }
 
+// Fees and collection are the staff's: reminders are theirs, for their own batch.
+@Roles('staff')
 @Controller('reminders')
 class RemindersController {
   constructor(
@@ -67,16 +69,19 @@ class RemindersController {
     return this.reminders.stats(user, limit, used);
   }
 
-  /** "Run today's reminders now": the same idempotent run the 08:00 cron does. */
-  @Roles('admin')
+  /** "Run today's reminders now" for the staff member's batch: the same idempotent run the 08:00 cron does. */
   @Post('run')
   @HttpCode(202)
   async run(@CurrentUser() user: AuthUser) {
-    const { job, queued } = await this.reminders.plan(dhakaToday(), user.id);
+    const { job, queued } = await this.reminders.plan(
+      dhakaToday(),
+      user.id,
+      user.batch,
+    );
     await this.audit.record({
       actor: user,
       action: 'reminders.run',
-      message: `${actorName(user)} ran today's fee reminders: ${queued} new ${queued === 1 ? 'reminder' : 'reminders'} queued.`,
+      message: `${actorName(user)} ran today's fee reminders for batch ${user.batch}: ${queued} new ${queued === 1 ? 'reminder' : 'reminders'} queued.`,
     });
     return { job, queued };
   }

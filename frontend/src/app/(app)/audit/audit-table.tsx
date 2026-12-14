@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useTransition } from "react";
-import { BASIC, ShadcnTable, useShadcnTable, type ST_ColumnDef } from "@/components/data-table";
+import { BASIC, ShadcnTable, useFitColumns, useShadcnTable, type ST_ColumnDef } from "@/components/data-table";
 import type { ST_TableOptions } from "@/components/ui/shadcn-table";
 import { Badge } from "@/components/ui/badge";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -15,14 +15,14 @@ import { AUDIT_ENTITIES, type AuditPage, type AuditRow } from "@/lib/types";
 const columns: ST_ColumnDef<AuditRow>[] = [
   {
     accessorKey: "createdAt",
-    header: "When",
+    header: "When", meta: { priority: 1 },
     size: 170,
     grow: 0,
     Cell: ({ row }) => <span className="whitespace-nowrap tabular-nums text-muted-foreground">{dateTime(row.original.createdAt)}</span>,
   },
   {
     accessorKey: "actor",
-    header: "Who",
+    header: "Who", meta: { priority: 3 },
     size: 160,
     grow: 0,
     Cell: ({ row }) => (
@@ -33,7 +33,7 @@ const columns: ST_ColumnDef<AuditRow>[] = [
   },
   {
     accessorKey: "outcome",
-    header: "Result",
+    header: "Result", meta: { priority: 2 },
     size: 100,
     grow: 0,
     Cell: ({ row }) =>
@@ -47,9 +47,9 @@ const columns: ST_ColumnDef<AuditRow>[] = [
   },
   {
     accessorKey: "message",
-    header: "What happened",
-    size: 520,
-    minSize: 320,
+    header: "What happened", meta: { priority: 0 },
+    size: 280, // grows into spare width
+    minSize: 240,
     Cell: ({ row }) => (
       <div className="flex flex-col gap-1">
         <span className="line-clamp-2 whitespace-normal leading-snug" title={row.original.message}>
@@ -104,6 +104,8 @@ export function AuditTable({ page, q, outcome, entity }: { page: AuditPage; q: s
     startTransition(() => router.replace(`${pathname}?${sp.toString()}`, { scroll: false }));
   };
 
+  const { ref: fitRef, columnVisibility } = useFitColumns(columns, { min: 1 });
+
   const table = useShadcnTable<AuditRow>({
     ...BASIC,
     columns,
@@ -116,7 +118,7 @@ export function AuditTable({ page, q, outcome, entity }: { page: AuditPage; q: s
     enableGlobalFilter: true,
     positionGlobalFilter: "left",
     initialState: { showGlobalFilter: true },
-    state: {
+    state: { columnVisibility,
       pagination,
       globalFilter: q,
       isLoading: pending,
@@ -148,9 +150,13 @@ export function AuditTable({ page, q, outcome, entity }: { page: AuditPage; q: s
       </div>
     ),
     localization: {
-      noRecordsToDisplay: q || outcome || entity ? "Nothing matches this search." : "Nothing has happened yet.",
+      noRecordsToDisplay: q || outcome || entity ? "No entries match your search." : "No activity has been recorded yet.",
     },
   } as unknown as ST_TableOptions<AuditRow>);
 
-  return <ShadcnTable table={table} />;
+  return (
+    <div ref={fitRef} className="min-w-0">
+      <ShadcnTable table={table} />
+    </div>
+  );
 }

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { currentRole } from "@/lib/session";
@@ -11,6 +12,8 @@ export default function RemindersPage() {
   );
 }
 
+// Fee reminders are the staff's (their own batch); the admin has no page here.
 async function Reminders() {
-  return <RemindersView isAdmin={(await currentRole()) === "admin"} />;
+  if ((await currentRole()) === "admin") redirect("/dashboard");
+  return <RemindersView />;
 }

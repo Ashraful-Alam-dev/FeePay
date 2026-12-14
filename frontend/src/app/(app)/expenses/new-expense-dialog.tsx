@@ -37,15 +37,15 @@ export function NewExpenseDialog({ onCreated, isAdmin }: { onCreated: (e: Expens
     const next = [...files];
     for (const f of Array.from(list)) {
       if (!TYPES.includes(f.type)) {
-        toast.error(`${f.name}: only PDF, PNG, JPG or WEBP`);
+        toast.error(`${f.name}: unsupported file type. Use PDF, PNG, JPG or WEBP.`);
         continue;
       }
       if (f.size > MAX_BYTES) {
-        toast.error(`${f.name} is larger than 5 MB`);
+        toast.error(`${f.name} exceeds the 5 MB limit`);
         continue;
       }
       if (next.length >= MAX_FILES) {
-        toast.error(`At most ${MAX_FILES} files`);
+        toast.error(`You can attach up to ${MAX_FILES} files`);
         break;
       }
       next.push(f);
@@ -146,7 +146,7 @@ export function NewExpenseDialog({ onCreated, isAdmin }: { onCreated: (e: Expens
                 {files.map((f, i) => (
                   <li key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm">
                     {f.type === "application/pdf" ? <FileText className="size-4 text-red-600" /> : <ImageIcon className="size-4 text-sky-600" />}
-                    <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">{f.name}</span>
                     <span className="text-xs text-muted-foreground">{kb(f.size)}</span>
                     <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>
                       <X />

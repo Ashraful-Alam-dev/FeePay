@@ -39,7 +39,7 @@ const KIND_TONE: Record<string, string> = {
  * one row per reminder here and one job per row in the queue; the worker sends them at
  * most 30 a minute with 3 tries each, so rows move from Queued to Sent (or Failed).
  */
-export function RemindersView({ isAdmin }: { isAdmin: boolean }) {
+export function RemindersView() {
   const params = useSearchParams();
   const [status, setStatus] = useState("");
   const [kind, setKind] = useState("");
@@ -76,7 +76,7 @@ export function RemindersView({ isAdmin }: { isAdmin: boolean }) {
       const r = await send<{ job: Job; queued: number }>("/api/reminders/run", { method: "POST" });
       track(r.job);
       setRunId(r.job.id);
-      toast.success(r.queued ? `${r.queued} reminders queued` : "Nothing new to send today", {
+      toast.success(r.queued ? `${r.queued} reminders queued` : "No new reminders are due today", {
         description: r.queued ? "They go out at up to 30 a minute. Watch them below." : "Every reminder due today is already in the outbox.",
       });
     } catch (e) {
@@ -91,16 +91,14 @@ export function RemindersView({ isAdmin }: { isAdmin: boolean }) {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Reminders</h1>
+          <h1 className="text-2xl font-semibold">Fee reminders</h1>
           <p className="text-sm text-muted-foreground">
-            SMS to guardians 3 days before, on, and 7 days after each due date. Every day at 08:00.
+            Automated SMS notices to guardians in your batch: 3 days before, on, and 7 days after each due date. Sent daily at 08:00.
           </p>
         </div>
-        {isAdmin && (
-          <Button onClick={runNow} disabled={!!active}>
-            <Play /> {active ? "Running…" : "Run today's reminders"}
-          </Button>
-        )}
+        <Button onClick={runNow} disabled={!!active}>
+          <Play /> {active ? "Running…" : "Run today's reminders"}
+        </Button>
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -116,7 +114,7 @@ export function RemindersView({ isAdmin }: { isAdmin: boolean }) {
                   {stats.quota.used} <span className="text-sm font-normal text-muted-foreground">of {stats.quota.limit}</span>
                 </p>
                 <Progress value={quotaPct} aria-label="Monthly SMS quota used" />
-                <p className="text-xs text-muted-foreground">Over the limit, reminders wait for next month.</p>
+                <p className="text-xs text-muted-foreground">Reminders beyond the monthly quota are deferred to next month.</p>
               </>
             ) : (
               <Skeleton className="h-12 w-full" />
@@ -125,10 +123,11 @@ export function RemindersView({ isAdmin }: { isAdmin: boolean }) {
         </Card>
       </div>
 
-      {runId && <JobProgressCard jobId={runId} />}
+      {/* Only once loaded: a run started by someone else is not visible to staff. */}
+      {runId && run && <JobProgressCard jobId={runId} />}
 
       <Card size="sm">
-        <CardContent className="flex flex-col gap-3">
+        <CardContent className="@container/list flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-3">
             <div role="tablist" aria-label="Status" className="flex rounded-lg bg-muted p-0.5">
               {STATUS_TABS.map((t) => (
@@ -151,17 +150,17 @@ export function RemindersView({ isAdmin }: { isAdmin: boolean }) {
 
           {list.error && <p className="text-sm text-destructive">{list.error}</p>}
 
-          <div className="hidden md:block">
+          <div className="hidden @3xl/list:block">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Queued</TableHead>
                   <TableHead>Student</TableHead>
-                  <TableHead>To</TableHead>
+                  <TableHead className="hidden @5xl/list:table-cell">To</TableHead>
                   <TableHead>Type</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Message</TableHead>
+                  <TableHead className="hidden @6xl/list:table-cell">Message</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -169,7 +168,7 @@ export function RemindersView({ isAdmin }: { isAdmin: boolean }) {
                   Array.from({ length: 6 }, (_, i) => (
                     <TableRow key={i}>
                       {[90, 120, 90, 80, 70, 60, 220].map((w, j) => (
-                        <TableCell key={j}><Skeleton className="h-4" style={{ width: w }} /></TableCell>
+                        <TableCell key={j} className={j === 2 ? "hidden @5xl/list:table-cell" : j === 6 ? "hidden @6xl/list:table-cell" : undefined}><Skeleton className="h-4" style={{ width: w }} /></TableCell>
                       ))}
                     </TableRow>
                   ))}
@@ -181,7 +180,7 @@ export function RemindersView({ isAdmin }: { isAdmin: boolean }) {
                         <span className="font-medium">{r.studentName}</span>
                         <span className="ml-1.5 text-xs text-muted-foreground">{r.studentCode}</span>
                       </TableCell>
-                      <TableCell className="tabular-nums">{r.to}</TableCell>
+                      <TableCell className="hidden tabular-nums @5xl/list:table-cell">{r.to}</TableCell>
                       <TableCell>
                         <span className={cn("rounded-md px-1.5 py-0.5 text-xs", KIND_TONE[r.kind])}>
                           {REMINDER_KINDS.find((k) => k.value === r.kind)?.label}
@@ -189,14 +188,14 @@ export function RemindersView({ isAdmin }: { isAdmin: boolean }) {
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{bdt(r.amount)}</TableCell>
                       <TableCell><ReminderStatusCell r={r} /></TableCell>
-                      <TableCell className="max-w-xs truncate text-muted-foreground" title={r.message}>{r.message}</TableCell>
+                      <TableCell className="hidden max-w-xs truncate text-muted-foreground @6xl/list:table-cell" title={r.message}>{r.message}</TableCell>
                     </TableRow>
                   ))}
               </TableBody>
             </Table>
           </div>
 
-          <ul className="grid gap-2 md:hidden">
+          <ul className="grid gap-2 @3xl/list:hidden">
             {list.loading && Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20 w-full" />)}
             {!list.loading &&
               list.items.map((r) => (
@@ -220,9 +219,7 @@ export function RemindersView({ isAdmin }: { isAdmin: boolean }) {
               <p className="max-w-sm text-sm text-muted-foreground">
                 {status || kind
                   ? "Try another status or type."
-                  : isAdmin
-                    ? "They appear after the 08:00 run. Press “Run today's reminders” to run it now."
-                    : "They appear after the daily 08:00 run, or when you press Remind on My collections."}
+                  : "Reminders are generated by the daily 08:00 run. Select “Run today's reminders” to generate them now for your batch."}
               </p>
             </div>
           )}

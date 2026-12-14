@@ -63,7 +63,7 @@ export function PayrollView({ month }: { month: string }) {
       setMissing(false);
       setSheet((await res.json()) as PayrollSheet);
     } else {
-      toast.error("Could not load payroll");
+      toast.error("Payroll could not be loaded. Please try again.");
     }
     setLoading(false);
   }, [month]);
@@ -115,7 +115,7 @@ export function PayrollView({ month }: { month: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Payroll</h1>
-          <p className="text-sm text-muted-foreground">Salaries for teachers and staff, one run per month.</p>
+          <p className="text-sm text-muted-foreground">Monthly salary processing for teaching and administrative staff: prepare the sheet, run payroll, and issue payslips.</p>
         </div>
         <div className="flex items-center gap-1">
           <Button variant="outline" size="icon" aria-label="Previous month" render={<Link href={`/payroll/${shift(month, -1)}`} />} nativeButton={false}>
@@ -188,29 +188,39 @@ export function PayrollView({ month }: { month: string }) {
                 <SendButton month={month} label={label} disabled={status !== "review" || !!sending} count={rows.length} net={sheet.run.totalNet} onSent={(j) => { track(j); void load(); }} />
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="@container/sheet">
               {!rows.length ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">Nobody is on this sheet. Add employees, then open the month again.</p>
+                <p className="py-8 text-center text-sm text-muted-foreground">No employees on this payroll sheet. Add active employees, then reopen the month.</p>
               ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Employee</TableHead>
-                      <TableHead>Pay basis</TableHead>
-                      <TableHead className="w-24">Classes / hours</TableHead>
-                      <TableHead className="w-28">Bonus</TableHead>
-                      <TableHead className="w-28">Advance</TableHead>
-                      <TableHead className="w-28">Deduction</TableHead>
-                      <TableHead className="text-right">Net pay</TableHead>
-                      <TableHead>Payslip</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
+                <>
+                  {/* Table when the card is wide enough for every column; cards below that. */}
+                  <div className="hidden @3xl/sheet:block">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Employee</TableHead>
+                          <TableHead className="hidden @4xl/sheet:table-cell">Pay basis</TableHead>
+                          <TableHead className="w-24">Classes / hrs</TableHead>
+                          <TableHead className="w-24">Bonus</TableHead>
+                          <TableHead className="w-24">Advance</TableHead>
+                          <TableHead className="w-24">Deduction</TableHead>
+                          <TableHead className="text-right">Net pay</TableHead>
+                          <TableHead className="hidden @4xl/sheet:table-cell">Payslip</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {rows.map((r) => (
+                          <SheetRow key={r.employee.id} month={month} row={r} editable={editable} onSaved={load} />
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  <ul className="grid gap-2 @3xl/sheet:hidden">
                     {rows.map((r) => (
-                      <SheetRow key={r.employee.id} month={month} row={r} editable={editable} onSaved={load} />
+                      <SheetRow key={r.employee.id} month={month} row={r} editable={editable} onSaved={load} card />
                     ))}
-                  </TableBody>
-                </Table>
+                  </ul>
+                </>
               )}
             </CardContent>
           </Card>
@@ -233,7 +243,7 @@ function Stat({ label, value, tone = "" }: { label: string; value: React.ReactNo
 
 type Row = PayrollSheet["rows"][number];
 
-function SheetRow({ month, row, editable, onSaved }: { month: string; row: Row; editable: boolean; onSaved: () => void }) {
+function SheetRow({ month, row, editable, onSaved, card = false }: { month: string; row: Row; editable: boolean; onSaved: () => void; card?: boolean }) {
   const { employee: e, entry, payslip } = row;
   const units = e.salaryType === "per_class" ? "classes" : e.salaryType === "per_hour" ? "hours" : null;
 
@@ -241,7 +251,7 @@ function SheetRow({ month, row, editable, onSaved }: { month: string; row: Row; 
     const value = raw.trim() || "0";
     if (value === String(current)) return;
     if (field === "classes" ? !/^\d{1,3}$/.test(value) : field === "hours" ? !/^\d{1,3}(\.\d{1,2})?$/.test(value) : !AMOUNT.test(value)) {
-      toast.error(`${field} must be a number like 12 or 12.50`);
+      toast.error(`Enter a valid ${field} (for example 12 or 12.50).`);
       return;
     }
     try {
@@ -268,40 +278,83 @@ function SheetRow({ month, row, editable, onSaved }: { month: string; row: Row; 
     />
   );
 
+  const basis = (
+    <>
+      {SALARY_TYPES[e.salaryType]} · {bdt(e.rate)}
+      {e.salaryType === "fixed" ? " / month" : e.salaryType === "per_class" ? " / class" : " / hour"}
+    </>
+  );
+  const unitsBox = units === "classes" ? box("classes", entry.classes) : units === "hours" ? box("hours", Number(entry.hours).toString()) : null;
+  const slip = payslip ? (
+    <div className="flex items-center gap-2">
+      <StatusBadge
+        status={payslip.status === "emailed" ? "done" : payslip.status === "failed" ? "failed" : payslip.status === "generated" ? "partial" : "queued"}
+        label={payslip.status === "generated" ? "PDF ready" : payslip.status}
+      />
+      {payslip.hasPdf && (
+        <a href={`/api/payroll/payslips/${payslip.id}/pdf`} target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-foreground" aria-label={`Payslip PDF for ${e.name}`}>
+          <FileText className="size-4" />
+        </a>
+      )}
+    </div>
+  ) : (
+    <span className="text-xs text-muted-foreground">Not run</span>
+  );
+  const slipError = payslip?.error && <p className="mt-1 max-w-48 text-xs text-red-700">{payslip.error}</p>;
+  const net = payslip ? bdt(payslip.net) : "—";
+
+  if (card) {
+    const field = (name: string, control: React.ReactNode) => (
+      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+        {name}
+        {control}
+      </label>
+    );
+    return (
+      <li className="rounded-lg border p-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate font-medium">{e.name}</p>
+            <p className="truncate text-xs text-muted-foreground">{e.designation} · {basis}</p>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="font-semibold tabular-nums">{net}</p>
+            <div className="mt-1 flex justify-end">{slip}</div>
+          </div>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 @md/sheet:grid-cols-4">
+          {unitsBox && field(units === "classes" ? "Classes" : "Hours", unitsBox)}
+          {field("Bonus", box("bonus", Number(entry.bonus).toString()))}
+          {field("Advance", box("advance", Number(entry.advance).toString()))}
+          {field("Deduction", box("deduction", Number(entry.deduction).toString()))}
+        </div>
+        {slipError}
+      </li>
+    );
+  }
+
   return (
     <TableRow>
-      <TableCell>
-        <p className="font-medium">{e.name}</p>
-        <p className="text-xs text-muted-foreground">{e.designation}</p>
+      <TableCell className="max-w-56">
+        <p className="truncate font-medium">{e.name}</p>
+        <p className="truncate text-xs text-muted-foreground">{e.designation}</p>
+        <p className="truncate text-xs text-muted-foreground @4xl/sheet:hidden">{basis}</p>
       </TableCell>
-      <TableCell className="text-sm">
+      <TableCell className="hidden text-sm @4xl/sheet:table-cell">
         {SALARY_TYPES[e.salaryType]}
         <p className="text-xs text-muted-foreground">{bdt(e.rate)}{e.salaryType === "fixed" ? " / month" : e.salaryType === "per_class" ? " / class" : " / hour"}</p>
       </TableCell>
-      <TableCell>
-        {units === "classes" ? box("classes", entry.classes) : units === "hours" ? box("hours", Number(entry.hours).toString()) : <span className="text-xs text-muted-foreground">—</span>}
-      </TableCell>
+      <TableCell>{unitsBox ?? <span className="text-xs text-muted-foreground">—</span>}</TableCell>
       <TableCell>{box("bonus", Number(entry.bonus).toString())}</TableCell>
       <TableCell>{box("advance", Number(entry.advance).toString())}</TableCell>
       <TableCell>{box("deduction", Number(entry.deduction).toString())}</TableCell>
-      <TableCell className="text-right font-medium tabular-nums">{payslip ? bdt(payslip.net) : "—"}</TableCell>
-      <TableCell>
-        {payslip ? (
-          <div className="flex items-center gap-2">
-            <StatusBadge
-              status={payslip.status === "emailed" ? "done" : payslip.status === "failed" ? "failed" : payslip.status === "generated" ? "partial" : "queued"}
-              label={payslip.status === "generated" ? "PDF ready" : payslip.status}
-            />
-            {payslip.hasPdf && (
-              <a href={`/api/payroll/payslips/${payslip.id}/pdf`} target="_blank" rel="noreferrer" className="text-muted-foreground hover:text-foreground" aria-label={`Payslip PDF for ${e.name}`}>
-                <FileText className="size-4" />
-              </a>
-            )}
-          </div>
-        ) : (
-          <span className="text-xs text-muted-foreground">Not run</span>
-        )}
-        {payslip?.error && <p className="mt-1 max-w-48 text-xs text-red-700">{payslip.error}</p>}
+      <TableCell className="text-right font-medium tabular-nums">
+        {net}
+        <div className="mt-1 flex flex-col items-end @4xl/sheet:hidden">{slip}{slipError}</div>
+      </TableCell>
+      <TableCell className="hidden @4xl/sheet:table-cell">
+        {slip}
+        {slipError}
       </TableCell>
     </TableRow>
   );
@@ -342,7 +395,7 @@ function SendButton({ month, label, disabled, count, net, onSent }: { month: str
       <div className="grid gap-1.5">
         <Label htmlFor="send-at">Send later (optional)</Label>
         <Input id="send-at" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-        <p className="text-xs text-muted-foreground">Leave empty to send now. Emails go out a few a minute and are retried if they fail.</p>
+        <p className="text-xs text-muted-foreground">Leave blank to send immediately. Emails are delivered gradually and retried automatically on failure.</p>
       </div>
     </ConfirmDialog>
   );

@@ -58,7 +58,7 @@ export function ImportPanel() {
       <CardHeader>
         <CardTitle className="text-base">Import students</CardTitle>
         <CardDescription>
-          CSV, max 5 MB, first line exactly: <code>student_code,name,batch,guardian_phone,fee_plan</code>
+          CSV, max 5 MB, first line exactly: <code>student_code,name,batch,guardian_phone,fee_plan</code>. Rows must be in your batch.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-3">

@@ -13,8 +13,8 @@ export default function DashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Dashboard</h1>
-        <p className="text-sm text-muted-foreground">Fees invoiced, collected and still owed.</p>
+        <h1 className="text-2xl font-semibold">Overview</h1>
+        <p className="text-sm text-muted-foreground">Institution-wide financial position: fees billed, collected and outstanding across all batches.</p>
       </div>
       <Suspense fallback={<Skeleton className="h-96 w-full" />}>
         <AdminDashboard />

@@ -9,8 +9,8 @@ export default function ReportsPage() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold">Reports</h1>
-        <p className="text-sm text-muted-foreground">Profit and loss, revenue by batch, defaulters, and printable fee summaries.</p>
+        <h1 className="text-2xl font-semibold">Financial reports</h1>
+        <p className="text-sm text-muted-foreground">Profit and loss, revenue by batch, outstanding accounts, and downloadable fee collection statements.</p>
       </div>
       <Suspense fallback={<Skeleton className="h-48 w-full" />}>
         <AdminReports />

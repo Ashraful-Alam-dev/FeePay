@@ -1,4 +1,5 @@
 import { getQueueToken } from '@nestjs/bullmq';
+import { trace } from '../common/trace';
 import {
   BadRequestException,
   Controller,
@@ -79,6 +80,7 @@ export class JobEvents implements OnModuleInit, OnModuleDestroy {
       }
     });
     await this.sub.subscribe(this.redis.key(JOB_EVENTS)).catch(() => undefined);
+    trace('redis', `SUBSCRIBE ${JOB_EVENTS} (job progress → SSE streams)`);
   }
 
   async onModuleDestroy() {
@@ -217,6 +219,7 @@ class JobsController {
   @Sse('jobs/events')
   events$(@CurrentUser() user: AuthUser): Observable<MessageEvent> {
     return new Observable<MessageEvent>((subscriber) => {
+      trace('sse', `${user.email} opened the job event stream`);
       const live = this.events.stream
         .pipe(
           filter((e) =>
@@ -235,6 +238,7 @@ class JobsController {
         25_000,
       );
       return () => {
+        trace('sse', `${user.email} closed the job event stream`);
         clearInterval(ping);
         live.unsubscribe();
       };
