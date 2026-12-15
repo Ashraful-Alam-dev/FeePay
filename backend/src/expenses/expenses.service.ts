@@ -17,7 +17,7 @@ import {
 } from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
 import { afterCursor, toPage } from '../common/cursor';
-import { dhakaToday } from '../common/dates';
+import { dhakaMonthStart, dhakaToday } from '../common/dates';
 import { DashboardService } from '../dashboard/dashboard.service';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
@@ -30,13 +30,29 @@ import {
 } from '../db/schema';
 import { FileStore } from '../imports/file-store';
 import { money, toMoneyString } from '../money/money';
-import { RedisService } from '../redis/redis.module';
+import { RedisService } from '../redis/redis.service';
 import { JOB_EVENTS } from '../jobs/jobs.service';
 import { checkUploads, MAX_FILES } from './upload';
 
 export type ExpenseRow = typeof expenses.$inferSelect;
 export type Category = ExpenseRow['category'];
 export type ExpenseStatus = ExpenseRow['status'];
+
+export interface RecurringInput {
+  category: string;
+  vendor: string;
+  amount: string;
+  dueDay: number;
+  note?: string;
+}
+
+export interface RecurringUpdate {
+  amount?: string;
+  dueDay?: number;
+  vendor?: string;
+  active?: boolean;
+  note?: string;
+}
 
 export const CATEGORY_LABELS: Record<Category, string> = {
   rent: 'Rent',
@@ -554,6 +570,100 @@ export class RecurringBillsService {
     private readonly audit: AuditService,
     private readonly redis: RedisService,
   ) {}
+
+  /** Sets up a monthly bill (rent, internet...), with its audit row. */
+  create(user: AuthUser, input: RecurringInput) {
+    return this.db.transaction(async (tx) => {
+      const [b] = await tx
+        .insert(recurringBills)
+        .values({
+          category: input.category as Category,
+          vendor: input.vendor.trim(),
+          amount: toMoneyString(money(input.amount)),
+          dueDay: input.dueDay,
+          note: input.note?.trim() || null,
+          createdBy: user.id,
+        })
+        .returning();
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'recurring_bill.created',
+          targetId: b.id,
+          entity: 'recurring_bill',
+          after: { vendor: b.vendor, amount: b.amount, dueDay: b.dueDay },
+          message: `Monthly ${CATEGORY_LABELS[b.category].toLowerCase()} bill to ${b.vendor} (${bdt(b.amount)}, due on day ${b.dueDay}) set up by ${actorName(user)}.`,
+        },
+        tx,
+      );
+      return b;
+    });
+  }
+
+  /** Changes apply from the next month; the audit row lists old → new values. */
+  update(user: AuthUser, id: string, input: RecurringUpdate) {
+    return this.db.transaction(async (tx) => {
+      const [before] = await tx
+        .select()
+        .from(recurringBills)
+        .where(eq(recurringBills.id, id))
+        .for('update');
+      if (!before) throw new NotFoundException('Bill not found');
+      const [after] = await tx
+        .update(recurringBills)
+        .set({
+          ...(input.amount
+            ? { amount: toMoneyString(money(input.amount)) }
+            : {}),
+          ...(input.dueDay ? { dueDay: input.dueDay } : {}),
+          ...(input.vendor ? { vendor: input.vendor.trim() } : {}),
+          ...(input.active !== undefined ? { active: input.active } : {}),
+          ...(input.note !== undefined
+            ? { note: input.note.trim() || null }
+            : {}),
+        })
+        .where(eq(recurringBills.id, id))
+        .returning();
+      const pick = (b: typeof before) => ({
+        vendor: b.vendor,
+        amount: b.amount,
+        dueDay: b.dueDay,
+        active: b.active,
+        note: b.note,
+      });
+      const d = diff(pick(before), pick(after));
+      await this.audit.record(
+        {
+          actor: user,
+          action: 'recurring_bill.edited',
+          targetId: id,
+          entity: 'recurring_bill',
+          before: d.before,
+          after: d.after,
+          message: `Monthly bill to ${after.vendor} changed by ${actorName(user)}: ${
+            Object.keys(d.after)
+              .map((k) => `${k} ${String(d.before[k])} → ${String(d.after[k])}`)
+              .join(', ') || 'no change'
+          }. Applies from the next month.`,
+        },
+        tx,
+      );
+      return after;
+    });
+  }
+
+  /** "Create this month's bills now": the same idempotent insert the 1st-of-month cron runs. */
+  async generateNow(user: AuthUser) {
+    const period = dhakaMonthStart();
+    const result = await this.generate(period);
+    if (result.created)
+      await this.audit.record({
+        actor: user,
+        action: 'recurring_bill.generated',
+        message: `${result.created} monthly ${result.created === 1 ? 'bill' : 'bills'} for ${period.slice(0, 7)} created by ${actorName(user)}.`,
+      });
+    return { period, ...result };
+  }
 
   list() {
     return this.db

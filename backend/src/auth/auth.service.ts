@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { and, eq, isNull } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { AuditService } from '../audit/audit.service';
+import { actorName, AuditService } from '../audit/audit.service';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { refreshTokens, users } from '../db/schema';
@@ -36,7 +36,7 @@ export class AuthService {
     private readonly audit: AuditService,
   ) {}
 
-  async login(email: string, password: string): Promise<Session> {
+  async login(email: string, password: string, ip?: string): Promise<Session> {
     const [user] = await this.db
       .select()
       .from(users)
@@ -53,7 +53,14 @@ export class AuthService {
       batch: user.batch,
     };
     this.logger.log(`login ok: ${user.email} (${user.role})`);
-    return this.issue(authUser, randomUUID());
+    const session = await this.issue(authUser, randomUUID());
+    await this.audit.record({
+      actor: authUser,
+      action: 'auth.login',
+      ip,
+      message: `${actorName(authUser)} signed in`,
+    });
+    return session;
   }
 
   /**
@@ -108,8 +115,11 @@ export class AuthService {
     );
   }
 
-  /** Returns who logged out, if the cookie was still known. */
-  async logout(presented: string | undefined): Promise<AuthUser | null> {
+  /** Revokes the sign-in and records it, if the cookie was still known. */
+  async logout(
+    presented: string | undefined,
+    ip?: string,
+  ): Promise<AuthUser | null> {
     if (!presented) return null;
     const [row] = await this.db
       .select({
@@ -124,7 +134,19 @@ export class AuthService {
       .where(eq(refreshTokens.tokenHash, sha256(presented)));
     if (!row) return null;
     await this.revokeFamily(row.familyId);
-    return { id: row.id, email: row.email, role: row.role, batch: row.batch };
+    const user: AuthUser = {
+      id: row.id,
+      email: row.email,
+      role: row.role,
+      batch: row.batch,
+    };
+    await this.audit.record({
+      actor: user,
+      action: 'auth.logout',
+      ip,
+      message: `${actorName(user)} signed out`,
+    });
+    return user;
   }
 
   private async auditReuse(userId: string) {

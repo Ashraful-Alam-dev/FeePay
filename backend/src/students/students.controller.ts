@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   HttpCode,
   Param,
@@ -22,7 +21,6 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-import { actorName, AuditService } from '../audit/audit.service';
 import type { AuthUser } from '../auth/auth.types';
 import { batchScope, CurrentUser, Roles } from '../auth/auth.types';
 import { StudentsService } from './students.service';
@@ -88,19 +86,9 @@ class UpdateStudentDto {
   feePlanId?: string;
 }
 
-const FIELD_NAMES: Record<string, string> = {
-  name: 'name',
-  batch: 'batch',
-  guardianPhone: 'guardian phone',
-  feePlanId: 'fee plan',
-};
-
 @Controller()
 export class StudentsController {
-  constructor(
-    private readonly students: StudentsService,
-    private readonly audit: AuditService,
-  ) {}
+  constructor(private readonly students: StudentsService) {}
 
   @Get('students')
   list(@CurrentUser() user: AuthUser, @Query() query: ListQuery) {
@@ -120,36 +108,18 @@ export class StudentsController {
   // Students and their fees are the staff's (own batch); the admin only looks.
   @Roles('staff')
   @Post('students')
-  async create(@CurrentUser() user: AuthUser, @Body() dto: CreateStudentDto) {
-    this.ownBatch(user, dto.batch);
-    const s = await this.students.create(dto);
-    await this.audit.record({
-      actor: user,
-      action: 'student.created',
-      targetId: s.id,
-      message: `New student ${s.studentCode} (${s.name}) added to batch ${s.batch} by ${actorName(user)}`,
-    });
-    return s;
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateStudentDto) {
+    return this.students.create(user, dto);
   }
 
   @Roles('staff')
   @Patch('students/:id')
-  async update(
+  update(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateStudentDto,
   ) {
-    await this.students.get(batchScope(user), id); // 404 outside the batch
-    if (dto.batch !== undefined) this.ownBatch(user, dto.batch);
-    const s = await this.students.update(id, dto);
-    const changed = Object.keys(dto).map((k) => FIELD_NAMES[k] ?? k);
-    await this.audit.record({
-      actor: user,
-      action: 'student.updated',
-      targetId: s.id,
-      message: `Student ${s.studentCode} (${s.name}) updated by ${actorName(user)}${changed.length ? `: ${changed.join(', ')} changed` : ''}`,
-    });
-    return s;
+    return this.students.update(user, id, dto);
   }
 
   @Roles('staff')
@@ -159,7 +129,7 @@ export class StudentsController {
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.changeStatus(user, id, 'inactive');
+    return this.students.setStatus(user, id, 'inactive');
   }
 
   @Roles('staff')
@@ -169,32 +139,7 @@ export class StudentsController {
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.changeStatus(user, id, 'active');
-  }
-
-  private async changeStatus(
-    user: AuthUser,
-    id: string,
-    status: 'active' | 'inactive',
-  ) {
-    await this.students.get(batchScope(user), id); // 404 outside the batch
-    const s = await this.students.setStatus(id, status);
-    const verb = status === 'active' ? 'activated' : 'deactivated';
-    await this.audit.record({
-      actor: user,
-      action: `student.${verb}`,
-      targetId: s.id,
-      message: `Student ${s.studentCode} (${s.name}) ${verb} by ${actorName(user)}`,
-    });
-    return s;
-  }
-
-  /** Staff keep students in their own batch only. */
-  private ownBatch(user: AuthUser, batch: string) {
-    if (batch !== user.batch)
-      throw new ForbiddenException(
-        `You can only add or move students in batch ${user.batch}`,
-      );
+    return this.students.setStatus(user, id, 'active');
   }
 
   @Get('fee-plans')

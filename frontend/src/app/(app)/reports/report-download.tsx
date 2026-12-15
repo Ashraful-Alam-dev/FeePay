@@ -40,7 +40,7 @@ export function ReportDownload() {
   async function download() {
     setBusy(true);
     try {
-      const res = await fetch(`/api/dashboard/report?${new URLSearchParams({ from, to })}`);
+      const res = await fetch(`/api/reports/statement?${new URLSearchParams({ from, to })}`);
       if (res.status === 401) {
         // A route handler, not a page: it needs a full navigation to receive the refresh cookie.
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination

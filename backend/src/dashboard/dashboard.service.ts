@@ -1,8 +1,9 @@
+import { dhakaMonthStart } from '../common/dates';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
-import { RedisService } from '../redis/redis.module';
+import { RedisService } from '../redis/redis.service';
 
 export interface DashboardTotals {
   scope: string;
@@ -32,6 +33,16 @@ export class DashboardService {
     @Inject(DB) private readonly db: Db,
     private readonly cache: RedisService,
   ) {}
+
+  /** This Dhaka month's totals for a batch (null = every batch). */
+  totalsThisMonth(batch: string | null) {
+    return this.totals(batch, dhakaMonthStart());
+  }
+
+  /** The 6-month trend ending this Dhaka month. */
+  chartsThisMonth(batch: string | null) {
+    return this.charts(batch, dhakaMonthStart());
+  }
 
   async totals(
     batch: string | null,

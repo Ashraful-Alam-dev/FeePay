@@ -1,7 +1,18 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { sql } from 'drizzle-orm';
+import { AuditService } from '../audit/audit.service';
+import type { AuthUser } from '../auth/auth.types';
+import { dhakaToday } from '../common/dates';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
+import { renderStatementPdf } from './statement.pdf';
+
+const MAX_DAYS = 366 * 3;
 
 /**
  * The summary report's numbers for a date range (Dhaka dates, both ends included).
@@ -11,7 +22,7 @@ import { DB } from '../db/database.module';
  *   refunds handed back; voided payments never count (the fee_cash view).
  * Outstanding and overdue are as of now for the invoices billed in the range.
  */
-export interface ReportData {
+export interface StatementData {
   from: string;
   to: string;
   generatedAt: string;
@@ -61,12 +72,36 @@ const dhakaDay = (col: string) =>
   sql.raw(`(${col} AT TIME ZONE 'Asia/Dhaka')::date`);
 
 @Injectable()
-export class ReportService {
-  private readonly logger = new Logger(ReportService.name);
+export class StatementService {
+  private readonly logger = new Logger(StatementService.name);
 
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly audit: AuditService,
+  ) {}
 
-  async build(from: string, to: string): Promise<ReportData> {
+  /**
+   * The fee statement PDF for a Dhaka date range (both ends included). Checks the range,
+   * builds the numbers, renders the PDF and records the download in the audit log.
+   */
+  async pdf(
+    user: AuthUser,
+    from: string,
+    to: string,
+    ip?: string,
+  ): Promise<Buffer> {
+    checkRange(from, to);
+    const file = await renderStatementPdf(await this.build(from, to));
+    await this.audit.record({
+      actor: user,
+      action: 'report.download',
+      ip,
+      message: `Admin downloaded the summary report for ${from} to ${to}`,
+    });
+    return file;
+  }
+
+  async build(from: string, to: string): Promise<StatementData> {
     const billedIn = sql`i.due_date BETWEEN ${from}::date AND ${to}::date`;
     const paidIn = sql`${dhakaDay('c.at')} BETWEEN ${from}::date AND ${to}::date`;
 
@@ -239,4 +274,25 @@ export function rate(paid: string, billed: string): string | null {
 function toPaisa(amount: string): bigint {
   const [int, frac = ''] = amount.split('.');
   return BigInt(int) * 100n + BigInt((frac + '00').slice(0, 2));
+}
+
+/** Real calendar dates, start ≤ end, at most 3 years, not starting in the future. */
+function checkRange(from: string, to: string) {
+  const a = new Date(`${from}T00:00:00Z`);
+  const b = new Date(`${to}T00:00:00Z`);
+  if (
+    Number.isNaN(a.getTime()) ||
+    Number.isNaN(b.getTime()) ||
+    a.toISOString().slice(0, 10) !== from ||
+    b.toISOString().slice(0, 10) !== to
+  )
+    throw new BadRequestException('Please pick real calendar dates');
+  if (a > b)
+    throw new BadRequestException(
+      'The start date must be on or before the end date',
+    );
+  if ((b.getTime() - a.getTime()) / 86_400_000 > MAX_DAYS)
+    throw new BadRequestException('A report can cover at most 3 years');
+  if (from > dhakaToday())
+    throw new BadRequestException('The start date cannot be in the future');
 }

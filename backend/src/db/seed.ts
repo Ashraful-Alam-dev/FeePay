@@ -418,7 +418,12 @@ async function seedHistory(db: ReturnType<typeof createDb>['db']) {
 
 // Fake teachers and staff for payroll. Addresses are on example.com (reserved, never
 // delivered): add real people from the Payroll page before sending payslips.
-const EMPLOYEES: [name: string, designation: string, type: 'fixed' | 'per_class' | 'per_hour', rate: string][] = [
+const EMPLOYEES: [
+  name: string,
+  designation: string,
+  type: 'fixed' | 'per_class' | 'per_hour',
+  rate: string,
+][] = [
   ['Kamal Uddin', 'Head teacher (Physics)', 'fixed', '35000.00'],
   ['Farhana Rahman', 'Chemistry teacher', 'per_class', '600.00'],
   ['Jahid Hossain', 'Math teacher', 'per_class', '550.00'],
@@ -444,26 +449,94 @@ async function seedFinance(db: ReturnType<typeof createDb>['db']) {
     .returning({ id: employees.id });
   console.log(`[seed] employees inserted: ${added.length}`);
 
-  const [admin] = await db.select().from(users).where(eq(users.role, 'admin')).limit(1);
-  const [staff] = await db.select().from(users).where(eq(users.role, 'staff')).limit(1);
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(recurringBills);
+  const [admin] = await db
+    .select()
+    .from(users)
+    .where(eq(users.role, 'admin'))
+    .limit(1);
+  const [staff] = await db
+    .select()
+    .from(users)
+    .where(eq(users.role, 'staff'))
+    .limit(1);
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(recurringBills);
   if (n > 0) {
     console.log('[seed] recurring bills: already there, expenses skipped');
     return;
   }
   await db.insert(recurringBills).values([
-    { category: 'rent', vendor: 'Mirpur Properties', amount: '45000.00', dueDay: 5, createdBy: admin.id },
-    { category: 'internet', vendor: 'Link3', amount: '2500.00', dueDay: 10, createdBy: admin.id },
-    { category: 'electricity', vendor: 'DESCO', amount: '6500.00', dueDay: 15, createdBy: admin.id },
+    {
+      category: 'rent',
+      vendor: 'Mirpur Properties',
+      amount: '45000.00',
+      dueDay: 5,
+      createdBy: admin.id,
+    },
+    {
+      category: 'internet',
+      vendor: 'Link3',
+      amount: '2500.00',
+      dueDay: 10,
+      createdBy: admin.id,
+    },
+    {
+      category: 'electricity',
+      vendor: 'DESCO',
+      amount: '6500.00',
+      dueDay: 15,
+      createdBy: admin.id,
+    },
   ]);
   const month = dhakaMonthStart();
-  const day = (d: number) => `${month.slice(0, 8)}${String(d).padStart(2, '0')}`;
+  const day = (d: number) =>
+    `${month.slice(0, 8)}${String(d).padStart(2, '0')}`;
   const now = new Date();
   await db.insert(expenses).values([
-    { category: 'supplies', vendor: 'Nilkhet Stationery', amount: '3200.00', dueDate: day(3), status: 'paid', note: 'Markers and exam paper', submittedBy: staff.id, approvedBy: admin.id, approvedAt: now, paidAt: now, paidBy: admin.id, paidMethod: 'cash' },
-    { category: 'maintenance', vendor: 'Rahim AC Service', amount: '4500.00', dueDate: day(12), status: 'approved', note: 'Classroom 2 AC repair', submittedBy: staff.id, approvedBy: admin.id, approvedAt: now },
-    { category: 'marketing', vendor: 'Prothom Print', amount: '1800.00', dueDate: day(20), status: 'pending', note: 'Admission leaflets', submittedBy: staff.id },
-    { category: 'transport', vendor: 'Pathao', amount: '650.00', dueDate: day(8), status: 'pending', note: 'Exam papers to the board', submittedBy: staff.id },
+    {
+      category: 'supplies',
+      vendor: 'Nilkhet Stationery',
+      amount: '3200.00',
+      dueDate: day(3),
+      status: 'paid',
+      note: 'Markers and exam paper',
+      submittedBy: staff.id,
+      approvedBy: admin.id,
+      approvedAt: now,
+      paidAt: now,
+      paidBy: admin.id,
+      paidMethod: 'cash',
+    },
+    {
+      category: 'maintenance',
+      vendor: 'Rahim AC Service',
+      amount: '4500.00',
+      dueDate: day(12),
+      status: 'approved',
+      note: 'Classroom 2 AC repair',
+      submittedBy: staff.id,
+      approvedBy: admin.id,
+      approvedAt: now,
+    },
+    {
+      category: 'marketing',
+      vendor: 'Prothom Print',
+      amount: '1800.00',
+      dueDate: day(20),
+      status: 'pending',
+      note: 'Admission leaflets',
+      submittedBy: staff.id,
+    },
+    {
+      category: 'transport',
+      vendor: 'Pathao',
+      amount: '650.00',
+      dueDate: day(8),
+      status: 'pending',
+      note: 'Exam papers to the board',
+      submittedBy: staff.id,
+    },
   ]);
   console.log('[seed] 3 recurring bills and 4 expenses added');
 }

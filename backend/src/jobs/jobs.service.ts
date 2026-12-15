@@ -1,11 +1,11 @@
-import { Global, Inject, Injectable, Logger, Module } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { trace } from '../common/trace';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { jobItems, jobs, notifications } from '../db/schema';
 import type { Tx } from '../payments/ledger.writer';
-import { RedisService } from '../redis/redis.module';
+import { RedisService } from '../redis/redis.service';
 
 export type JobRow = typeof jobs.$inferSelect;
 export const JOB_EVENTS = 'jobs:events';
@@ -263,8 +263,3 @@ export class JobsService {
     this.logger.log(`job ${job.type} ${job.id} ${job.status}`);
   }
 }
-
-/** Shared by the api and the worker (both import CoreModule). */
-@Global()
-@Module({ providers: [JobsService], exports: [JobsService] })
-export class JobsCoreModule {}

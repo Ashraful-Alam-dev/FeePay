@@ -16,8 +16,9 @@ import { DB } from '../db/database.module';
 import { invoices, payments } from '../db/schema';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { money, toMoneyString } from '../money/money';
-import { RedisService } from '../redis/redis.module';
+import { RedisService } from '../redis/redis.service';
 import { LedgerWriter } from './ledger.writer';
+import { ProofReader } from './proof.reader';
 
 const METHOD_NAMES = {
   cash: 'cash',
@@ -48,7 +49,26 @@ export class PaymentsService {
     private readonly dashboard: DashboardService,
     private readonly audit: AuditService,
     private readonly redis: RedisService,
+    private readonly proofs: ProofReader,
   ) {}
+
+  /**
+   * Reads a payment screenshot and returns what it found (amount, method, TrxID) so the
+   * form can fill itself in. Nothing is recorded here: staff check the values and submit
+   * the payment themselves (D-026).
+   */
+  async readProof(file: { buffer: Buffer; mimetype: string } | undefined) {
+    if (!file || !/^image\/(png|jpe?g|webp)$/.test(file.mimetype))
+      throw new BadRequestException('Upload a PNG, JPG or WEBP screenshot');
+    const read = await this.proofs.read(file.buffer);
+    if (!read.trxId && !read.amount)
+      throw new UnprocessableEntityException(
+        'Could not read an amount or a transaction ID from the screenshot. Enter them by hand.',
+      );
+    if (read.trxId && (await this.trxIdUsed(read.trxId)))
+      throw new ConflictException(await this.trxIdMessage(read.trxId));
+    return { trxId: read.trxId, amount: read.amount, method: read.method };
+  }
 
   /** True when a payment with this transaction ID exists (the UNIQUE index still guards races).
    *  One TrxID = one screenshot = one due, across every student (D-031). */
@@ -77,9 +97,19 @@ export class PaymentsService {
    */
   async record(
     user: AuthUser,
-    key: string,
-    input: PaymentInput,
+    rawKey: string | undefined,
+    raw: PaymentInput,
   ): Promise<StoredResponse> {
+    if (!rawKey || !/^[A-Za-z0-9_-]{8,100}$/.test(rawKey))
+      throw new BadRequestException(
+        'Idempotency-Key header is required (8-100 letters, digits, - or _)',
+      );
+    const key = rawKey;
+    // Cash has no transaction ID; a stray one would block that TrxID for later.
+    const input = {
+      ...raw,
+      trxId: raw.method === 'cash' ? undefined : raw.trxId,
+    };
     const amount = money(input.amount);
     if (amount.lte(0))
       throw new BadRequestException('Amount must be greater than 0');

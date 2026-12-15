@@ -32,7 +32,8 @@ import { FileStore } from '../imports/file-store';
 import { JobRow, JobsService } from '../jobs/jobs.service';
 import { EMAIL_QUEUE, WORK_QUEUE } from '../queue/queue.config';
 import { calculatePay, PayrollError, type SalaryType } from './calculate';
-import { RedisService } from '../redis/redis.module';
+import { RedisService } from '../redis/redis.service';
+import { idempotent } from '../common/idempotency';
 import { Mailer } from './mailer';
 import { renderPayslipPdf } from './payslip.pdf';
 
@@ -223,6 +224,12 @@ export class PayrollService {
     return run;
   }
 
+  /** Opens the month's sheet if needed and returns it. */
+  async openDraft(period: string, userId?: string) {
+    await this.ensureDraft(period, userId);
+    return this.getRun(period);
+  }
+
   async getRun(period: string) {
     const run = await this.runFor(period);
     const rows = await this.db
@@ -352,6 +359,41 @@ export class PayrollService {
       }
       return after;
     });
+  }
+
+  /** "Run payroll" once per Idempotency-Key: a double click starts one calculation. */
+  startRun(user: AuthUser, period: string, key: string | undefined) {
+    return idempotent(this.redis, 'payroll-run', user, key, { p: period }, () =>
+      this.run(user, period),
+    );
+  }
+
+  /**
+   * "Send payslips" once per Idempotency-Key, now or at `sendAt` (at most a month ahead;
+   * a time already past means now).
+   */
+  scheduleSend(
+    user: AuthUser,
+    period: string,
+    sendAtIso: string | undefined,
+    key: string | undefined,
+  ) {
+    const sendAt = sendAtIso ? new Date(sendAtIso) : undefined;
+    if (sendAt && sendAt.getTime() > Date.now() + 31 * 86_400_000)
+      throw new BadRequestException('Schedule at most a month ahead');
+    return idempotent(
+      this.redis,
+      'payroll-send',
+      user,
+      key,
+      { p: period, sendAt: sendAtIso ?? null },
+      () =>
+        this.send(
+          user,
+          period,
+          sendAt && sendAt.getTime() > Date.now() ? sendAt : undefined,
+        ),
+    );
   }
 
   /**

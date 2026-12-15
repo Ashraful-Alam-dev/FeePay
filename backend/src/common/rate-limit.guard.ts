@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
-import { RedisService } from '../redis/redis.module';
+import { RedisService } from '../redis/redis.service';
 
 export interface RateLimitOptions {
   limit: number; // requests allowed per window

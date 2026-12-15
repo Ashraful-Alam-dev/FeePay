@@ -4,7 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import type { Queue } from 'bullmq';
 import { SCHEDULED_QUEUE } from '../queue/queue.config';
-import { RedisService } from '../redis/redis.module';
+import { RedisService } from '../redis/redis.service';
 import {
   billsDueSoonJob,
   feeRemindersJob,

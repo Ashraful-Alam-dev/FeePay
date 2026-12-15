@@ -4,7 +4,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types';
-import type { RedisService } from '../redis/redis.module';
+import type { RedisService } from '../redis/redis.service';
 
 /**
  * Runs `fn` once per Idempotency-Key (Redis, 24 h; D-033). The same key again returns

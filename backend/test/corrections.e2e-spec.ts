@@ -11,10 +11,10 @@ import {
 } from '../src/db/schema';
 import { dhakaMonthStart, dhakaToday } from '../src/common/dates';
 import { DashboardService } from '../src/dashboard/dashboard.service';
-import { ReportService } from '../src/dashboard/report.service';
+import { StatementService } from '../src/reports/statement.service';
 import { InvoicesService } from '../src/invoices/invoices.service';
 import { ReportsService } from '../src/reports/reports.service';
-import { StaffService } from '../src/staff/staff.module';
+import { StaffService } from '../src/staff/staff.service';
 import {
   createTestApp,
   login,
@@ -242,7 +242,7 @@ describe('Refunds, voids (step 5) and finance reports (step 4)', () => {
       (b) => b.batch === 'A',
     )!;
     expect(batchA.collected).toBe(NET);
-    const statement = await app.get(ReportService).build(today, today);
+    const statement = await app.get(StatementService).build(today, today);
     expect(statement.summary).toMatchObject({
       payments: 1,
       refunds: 1,

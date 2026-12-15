@@ -16,7 +16,7 @@ import { DB } from '../db/database.module';
 import { FileStore } from '../imports/file-store';
 import { JobRow, JobsService } from '../jobs/jobs.service';
 import { WORK_QUEUE } from '../queue/queue.config';
-import { RedisService } from '../redis/redis.module';
+import { RedisService } from '../redis/redis.service';
 import { TableSpec, toCsv, toPdf } from './table-file';
 
 export const REPORT_TYPE = 'report.generate';
