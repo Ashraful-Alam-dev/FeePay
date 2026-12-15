@@ -4,11 +4,9 @@ import { DelayedError, Job } from 'bullmq';
 import { dhakaToday } from '../common/dates';
 import { logJobEvents } from '../queue/job-logging';
 import { REMINDERS_QUEUE } from '../queue/queue.config';
-import { RedisService } from '../redis/redis.module';
+import { RedisService } from '../redis/redis.service';
 import { FeeRemindersService } from './fee-reminders.service';
-
-export const smsQuotaKey = (month: string) => `quota:sms:${month}`;
-export const DEFAULT_MONTHLY_LIMIT = 300;
+import { DEFAULT_MONTHLY_LIMIT, smsQuotaKey } from './quota';
 
 /** Start of next month in Dhaka (UTC+6, no DST), as a timestamp. */
 function nextMonthStart(today: string): number {

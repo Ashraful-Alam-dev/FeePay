@@ -13,6 +13,7 @@ import { JobsModule } from './jobs/jobs.module';
 import { InvoicesModule } from './invoices/invoices.module';
 import { PaymentsModule } from './payments/payments.module';
 import { bullRoot } from './queue/queue.config';
+import { SchedulerApiModule } from './scheduler/scheduler.module';
 import { StaffModule } from './staff/staff.module';
 import { StudentsModule } from './students/students.module';
 
@@ -31,6 +32,7 @@ import { StudentsModule } from './students/students.module';
     AuditApiModule,
     StaffModule,
     JobsModule,
+    SchedulerApiModule,
     ExpensesModule,
     RemindersModule,
     PayrollModule,

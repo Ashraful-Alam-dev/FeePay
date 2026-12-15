@@ -1,11 +1,15 @@
 import {
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { and, asc, count, eq, or, SQL, sql } from 'drizzle-orm';
+import { actorName, AuditService } from '../audit/audit.service';
+import type { AuthUser } from '../auth/auth.types';
+import { batchScope } from '../auth/auth.types';
 import type { Db } from '../db/client';
 import { DB } from '../db/database.module';
 import { feePlans, students } from '../db/schema';
@@ -19,13 +23,23 @@ export interface StudentInput {
 }
 
 /** Escape % and _ so a search for "50%" is literal, not a wildcard. */
+const FIELD_NAMES: Record<string, string> = {
+  name: 'name',
+  batch: 'batch',
+  guardianPhone: 'guardian phone',
+  feePlanId: 'fee plan',
+};
+
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 @Injectable()
 export class StudentsService {
   private readonly logger = new Logger(StudentsService.name);
 
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly audit: AuditService,
+  ) {}
 
   // Batch scoping lives in the WHERE clause: a staff user's batch is part of every
   // query, so a missed check in a controller or the UI still can't leak other batches.
@@ -97,7 +111,20 @@ export class StudentsService {
     return row;
   }
 
-  async create(input: StudentInput) {
+  /** Adds a student to the staff member's own batch, audited. */
+  async create(user: AuthUser, input: StudentInput) {
+    this.ownBatch(user, input.batch);
+    const row = await this.insert(input);
+    await this.audit.record({
+      actor: user,
+      action: 'student.created',
+      targetId: row.id,
+      message: `New student ${row.studentCode} (${row.name}) added to batch ${row.batch} by ${actorName(user)}`,
+    });
+    return row;
+  }
+
+  private async insert(input: StudentInput) {
     try {
       const [row] = await this.db.insert(students).values(input).returning();
       this.logger.log(`created student ${row.studentCode}`);
@@ -112,7 +139,22 @@ export class StudentsService {
     }
   }
 
-  async update(id: string, input: Partial<StudentInput>) {
+  /** Edits a student in the user's batch (404 outside it); moving batch stays in their own. */
+  async update(user: AuthUser, id: string, input: Partial<StudentInput>) {
+    await this.get(batchScope(user), id);
+    if (input.batch !== undefined) this.ownBatch(user, input.batch);
+    const row = await this.save(id, input);
+    const changed = Object.keys(input).map((k) => FIELD_NAMES[k] ?? k);
+    await this.audit.record({
+      actor: user,
+      action: 'student.updated',
+      targetId: row.id,
+      message: `Student ${row.studentCode} (${row.name}) updated by ${actorName(user)}${changed.length ? `: ${changed.join(', ')} changed` : ''}`,
+    });
+    return row;
+  }
+
+  private async save(id: string, input: Partial<StudentInput>) {
     const [row] = await this.db
       .update(students)
       .set(input)
@@ -122,8 +164,29 @@ export class StudentsService {
     return row;
   }
 
-  /** Inactive students keep their history but get no new monthly invoices. */
-  async setStatus(id: string, status: 'active' | 'inactive') {
+  /** Inactive students keep their history but get no new monthly invoices. Audited. */
+  async setStatus(user: AuthUser, id: string, status: 'active' | 'inactive') {
+    await this.get(batchScope(user), id); // 404 outside the batch
+    const row = await this.writeStatus(id, status);
+    const verb = status === 'active' ? 'activated' : 'deactivated';
+    await this.audit.record({
+      actor: user,
+      action: `student.${verb}`,
+      targetId: row.id,
+      message: `Student ${row.studentCode} (${row.name}) ${verb} by ${actorName(user)}`,
+    });
+    return row;
+  }
+
+  /** Staff keep students in their own batch only. */
+  private ownBatch(user: AuthUser, batch: string) {
+    if (batch !== user.batch)
+      throw new ForbiddenException(
+        `You can only add or move students in batch ${user.batch}`,
+      );
+  }
+
+  private async writeStatus(id: string, status: 'active' | 'inactive') {
     const [row] = await this.db
       .update(students)
       .set({ status })

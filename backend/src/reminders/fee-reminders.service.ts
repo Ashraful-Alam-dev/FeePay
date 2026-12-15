@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { Queue } from 'bullmq';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { actorName, AuditService, bdt } from '../audit/audit.service';
@@ -18,6 +19,8 @@ import { DB } from '../db/database.module';
 import { feeReminders, jobs, students } from '../db/schema';
 import { JobRow, JobsService } from '../jobs/jobs.service';
 import { REMINDERS_QUEUE } from '../queue/queue.config';
+import { RedisService } from '../redis/redis.service';
+import { DEFAULT_MONTHLY_LIMIT, smsQuotaKey } from './quota';
 import { SmsSender } from './sms.sender';
 
 export type Kind = 'before_3' | 'due_day' | 'after_7' | 'manual';
@@ -84,7 +87,33 @@ export class FeeRemindersService {
     private readonly jobs: JobsService,
     private readonly sender: SmsSender,
     private readonly audit: AuditService,
+    private readonly redis: RedisService,
+    private readonly config: ConfigService,
   ) {}
+
+  /** "Run today's reminders now" for the staff member's batch: the same idempotent run as the 08:00 cron. */
+  async runForBatch(user: AuthUser) {
+    const { job, queued } = await this.plan(dhakaToday(), user.id, user.batch);
+    await this.audit.record({
+      actor: user,
+      action: 'reminders.run',
+      message: `${actorName(user)} ran today's fee reminders for batch ${user.batch}: ${queued} new ${queued === 1 ? 'reminder' : 'reminders'} queued.`,
+    });
+    return { job, queued };
+  }
+
+  /** Outbox counts plus this month's SMS quota (used / limit). */
+  async statsWithQuota(user: AuthUser) {
+    const used = Number(
+      (await this.redis.client
+        .get(this.redis.key(smsQuotaKey(dhakaToday().slice(0, 7))))
+        .catch(() => '0')) ?? 0,
+    );
+    const limit = Number(
+      this.config.get('REMINDER_MONTHLY_LIMIT') ?? DEFAULT_MONTHLY_LIMIT,
+    );
+    return this.stats(user, limit, used);
+  }
 
   /** The daily run (cron 08:00 or "Run now"). Safe to run any number of times a day. */
   async plan(

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import type { Db } from '../src/db/client';
 import { invoices, ledgerEntries, payments, students } from '../src/db/schema';
-import { RedisService } from '../src/redis/redis.module';
+import { RedisService } from '../src/redis/redis.service';
 import { dhakaMonthStart } from '../src/common/dates';
 import { InvoicesService } from '../src/invoices/invoices.service';
 import { LedgerWriter } from '../src/payments/ledger.writer';

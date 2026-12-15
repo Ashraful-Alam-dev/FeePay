@@ -4,7 +4,7 @@ import { AuditModule } from './audit/audit.module';
 import { validateEnv } from './config/env.validation';
 import { DatabaseModule } from './db/database.module';
 import { FilesModule } from './files/files.module';
-import { JobsCoreModule } from './jobs/jobs.service';
+import { JobsCoreModule } from './jobs/jobs.module';
 import { RedisModule } from './redis/redis.module';
 
 /** Shared by the api (AppModule) and the worker (WorkerModule): config, database, Redis, audit, jobs. */

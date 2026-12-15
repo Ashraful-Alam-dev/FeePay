@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { dhakaToday } from '../src/common/dates';
-import { rate, ReportService } from '../src/dashboard/report.service';
+import { AuditService } from '../src/audit/audit.service';
+import { rate, StatementService } from '../src/reports/statement.service';
 import type { Db } from '../src/db/client';
 import { auditLog, invoices } from '../src/db/schema';
 import { InvoicesService } from '../src/invoices/invoices.service';
@@ -53,7 +54,7 @@ describe('Summary report PDF (admin)', () => {
   });
 
   it('billed figures use due dates; cash received uses payment dates', async () => {
-    const reports = new ReportService(db);
+    const reports = new StatementService(db, new AuditService(db));
     const nov = await reports.build('2026-11-01', '2026-11-30');
     expect(nov.summary).toMatchObject({
       invoices: 2,
@@ -92,7 +93,7 @@ describe('Summary report PDF (admin)', () => {
 
   it('admin downloads a PDF and the download is audited', async () => {
     const res = await http()
-      .get('/api/dashboard/report?from=2026-11-01&to=2026-11-30')
+      .get('/api/reports/statement?from=2026-11-01&to=2026-11-30')
       .set('Cookie', admin)
       .buffer(true)
       .parse(binary)
@@ -111,13 +112,13 @@ describe('Summary report PDF (admin)', () => {
 
   it('staff are refused; bad ranges get a plain 400', async () => {
     await http()
-      .get('/api/dashboard/report?from=2026-11-01&to=2026-11-30')
+      .get('/api/reports/statement?from=2026-11-01&to=2026-11-30')
       .set('Cookie', staff)
       .expect(403);
     const bad = async (qs: string) =>
       (
         await http()
-          .get(`/api/dashboard/report?${qs}`)
+          .get(`/api/reports/statement?${qs}`)
           .set('Cookie', admin)
           .expect(400)
       ).body.message;
@@ -131,7 +132,7 @@ describe('Summary report PDF (admin)', () => {
       'A report can cover at most 3 years',
     );
     await http()
-      .get('/api/dashboard/report?from=nov&to=2026-11-30')
+      .get('/api/reports/statement?from=nov&to=2026-11-30')
       .set('Cookie', admin)
       .expect(400);
   });

@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import type { ReportData } from './report.service';
+import type { StatementData } from './statement.service';
 
 /**
  * The summary report as a classic, print-friendly A4 PDF: Times type, black ink with
@@ -40,7 +40,7 @@ interface Column {
   align?: Align;
 }
 
-export function renderReportPdf(data: ReportData): Promise<Buffer> {
+export function renderStatementPdf(data: StatementData): Promise<Buffer> {
   const doc = new PDFDocument({
     size: 'A4',
     margins: {

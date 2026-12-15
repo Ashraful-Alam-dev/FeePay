@@ -14,7 +14,7 @@ import { DB } from '../src/db/database.module';
 import { feePlans, students, users } from '../src/db/schema';
 import { FileStore, UploadTicket } from '../src/imports/file-store';
 import { ALL_QUEUES } from '../src/queue/queue.config';
-import { RedisService } from '../src/redis/redis.module';
+import { RedisService } from '../src/redis/redis.service';
 import { WorkerModule } from '../src/worker.module';
 
 type Customize = (b: TestingModuleBuilder) => TestingModuleBuilder;

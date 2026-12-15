@@ -7,7 +7,7 @@ import type { Db } from '../src/db/client';
 import { invoices, jobRuns, ledgerEntries } from '../src/db/schema';
 import { InvoicesService } from '../src/invoices/invoices.service';
 import { SCHEDULED_QUEUE } from '../src/queue/queue.config';
-import { RedisService } from '../src/redis/redis.module';
+import { RedisService } from '../src/redis/redis.service';
 import { CronService } from '../src/scheduler/cron.service';
 import { JobRunsService } from '../src/scheduler/job-runs.service';
 import { LateFeesService } from '../src/scheduler/late-fees.service';

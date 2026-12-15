@@ -14,6 +14,8 @@ import { DB } from '../db/database.module';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { invoices, payments, refunds } from '../db/schema';
 import { money, toMoneyString } from '../money/money';
+import { idempotent } from '../common/idempotency';
+import { RedisService } from '../redis/redis.service';
 import { LedgerWriter, type Tx } from './ledger.writer';
 import Decimal from 'decimal.js';
 
@@ -54,6 +56,7 @@ export class PaymentCorrectionsService {
     private readonly ledger: LedgerWriter,
     private readonly dashboard: DashboardService,
     private readonly audit: AuditService,
+    private readonly redis: RedisService,
   ) {}
 
   /** Payments of one student with what was refunded, for the student page. */
@@ -98,6 +101,23 @@ export class PaymentCorrectionsService {
       voidReason: r.void_reason,
       refunded: r.refunded,
     }));
+  }
+
+  /** A refund once per Idempotency-Key: a double click or a retry never refunds twice. */
+  refundOnce(
+    user: AuthUser,
+    paymentId: string,
+    input: { amount: string; method: Method; reason: string },
+    key: string | undefined,
+  ) {
+    return idempotent(
+      this.redis,
+      'refund',
+      user,
+      key,
+      { id: paymentId, ...input },
+      () => this.refund(user, paymentId, input),
+    );
   }
 
   /**
